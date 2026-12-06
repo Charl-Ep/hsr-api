@@ -1,6 +1,6 @@
 #include <hksr/presentation/events/NpcEventSupplement.hpp>
 #include <hksr/runtime/OperationTrace.hpp>
-#include <hksr/presentation/events/NpcEventBindings.hpp>
+#include <hksr/bindings/NpcEventBindings.hpp>
 #include <hksr/entity/EntityCreationSession.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <hksr/native/MetadataReader.hpp>

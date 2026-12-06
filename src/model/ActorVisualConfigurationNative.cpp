@@ -1,4 +1,5 @@
 #include <hksr/model/ActorVisualConfiguration.hpp>
+#include "../managed/ReflectionFieldMethods.hpp"
 #include "../../adapters/model/VisualConfigurationBindings.hpp"
 #include <hksr/managed/ManagedRoots.hpp>
 #include <hksr/native/Invocation.hpp>
@@ -99,8 +100,7 @@ struct ActorVisualConfigurationFactory::State {
         const auto name = objects.NewStringUtf8(f.name.c_str());
         Require(name.call.returned && name.object, "visual configuration field name unavailable");
         Keep(name.object);
-        const auto get = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                         {"System.String", "System.Reflection.BindingFlags"});
+        const auto get = hksr::api::detail::ResolveReflectionFieldLookup(methods);
         void* object = nullptr;
         Require(native::Call(get, &object, type.object, name.object, 54).returned && object,
                 "visual configuration reflection identity unavailable");

@@ -1,5 +1,5 @@
 #pragma once
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 #include <string>
 #include <memory>
 

@@ -1,7 +1,7 @@
 #pragma once
-#include "ActorControl.hpp"
-#include "../unity/OwnedUnityObjects.hpp"
-#include "../managed/ManagedArrays.hpp"
+#include <hksr/control/ActorControl.hpp>
+#include <hksr/unity/OwnedUnityObjects.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
 
 namespace hksr::api {
 // Explicit low-level composition for adapters and test providers.

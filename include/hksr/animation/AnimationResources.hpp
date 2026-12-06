@@ -1,8 +1,8 @@
 #pragma once
-#include "../entity/EntityAccess.hpp"
-#include "../managed/ManagedRoots.hpp"
-#include "AnimationControl.hpp"
-#include "../unity/ComponentConfig.hpp"
+#include <hksr/entity/EntityAccess.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
+#include <hksr/animation/AnimationControl.hpp>
+#include <hksr/unity/ComponentConfig.hpp>
 
 namespace hksr::api {
 enum class AnimationComponent { Model, FreeStyle, Emotion, Motion, Transform };

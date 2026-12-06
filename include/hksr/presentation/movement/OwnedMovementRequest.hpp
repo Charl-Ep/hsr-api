@@ -1,7 +1,7 @@
 #pragma once
-#include "AnimationMovementUpdates.hpp"
-#include "OwnedMovementHost.hpp"
-#include "../../entity/EntityLifecycle.hpp"
+#include <hksr/presentation/movement/AnimationMovementUpdates.hpp>
+#include <hksr/presentation/movement/OwnedMovementHost.hpp>
+#include <hksr/entity/EntityLifecycle.hpp>
 
 namespace hksr::api {
 struct MovementRequestServices {

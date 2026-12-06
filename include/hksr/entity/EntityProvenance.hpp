@@ -1,6 +1,6 @@
 #pragma once
-#include "EntityLifecycle.hpp"
-#include "../managed/ManagedRoots.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
 
 namespace hksr::api {
 // Engine-thread registry of ACTUAL creation receipts, separate from live

@@ -1,5 +1,5 @@
 #pragma once
-#include "EntityFactory.hpp"
+#include <hksr/entity/EntityFactory.hpp>
 #include <cstdint>
 #include <functional>
 #include <vector>

@@ -1,5 +1,5 @@
 #pragma once
-#include "ModelProfileInputs.hpp"
+#include <hksr/model/ModelProfileInputs.hpp>
 #include <hksr/model/ModelAccess.hpp>
 #include <hksr/presentation/events/AnimationEvents.hpp>
 #include <hksr/presentation/events/EventValueInputs.hpp>
@@ -48,7 +48,8 @@ class HKSR_API ModelProfileRequest {
     void SetVisibilityLease(std::unique_ptr<ModelVisibilityLease>);
     ModelProfileRequest(const ModelProfileRequest&) = delete;
     ModelProfileRequest& operator=(const ModelProfileRequest&) = delete;
-    void Submit(const WorldFrame& frame, CharacterModelComponent* current_model, ModelDestination destination);
+    void Submit(const WorldFrame& frame, CharacterModelComponent* current_model, ModelDestination destination,
+                bool ignore_inherited_weapon_hiding = false);
     void Observe(const WorldFrame& frame, CharacterModelComponent* current_model, bool require_animator);
     // Use the current model's actual event component and consumer declarations,
     // not those captured before model callbacks reset its event inputs.

@@ -1,9 +1,10 @@
 #pragma once
-#include "../../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 struct SoundAccessMethods {
     Method post, stop, alive;
+    Method set_switch{};
 };
 struct SoundPostResult {
     std::uint32_t value = 0;
@@ -20,6 +21,8 @@ class HKSR_API SoundAccess {
     // Stops all engine entries sharing this logical ID. A returned call is
     // cancellation submission, not proof that the audio device is silent.
     CallResult Stop(void* manager, std::uint32_t logical_id, float transition_seconds = 0) const;
+    // Sets a Wwise switch group/state on a live emitter GameObject without main-listener fallback.
+    Observed<bool> SetSwitch(void* manager, void* group, void* state, void* emitter) const;
 
   private:
     SoundAccessMethods methods_;

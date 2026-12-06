@@ -1,6 +1,6 @@
 #pragma once
-#include "EventRegistrationLease.hpp"
-#include "../../entity/NpcCreationSession.hpp"
+#include <hksr/presentation/events/EventRegistrationLease.hpp>
+#include <hksr/entity/NpcCreationSession.hpp>
 
 namespace hksr::api {
 class EntityCreationSession;

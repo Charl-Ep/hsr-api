@@ -2,6 +2,10 @@
 #include "../../../adapters/animation/catalog/AbilitySchema.hpp"
 
 namespace hksr::api {
+using catalog_detail::Getter;
+using catalog_detail::Instance;
+using catalog_detail::Read;
+using catalog_detail::Require;
 struct OfficialCatalog::State::AbilityRead final : AbilitySourceRead {
     std::shared_ptr<State> owner;
     State& s;
@@ -141,7 +145,9 @@ struct OfficialCatalog::State::AbilityRead final : AbilitySourceRead {
                 Add({sequence.owner, sequence.field, ConfigSelection::StringKey, -1, s.Text(item.object)},
                     child.object);
             } else
-                Add({sequence.owner, sequence.field, ConfigSelection::Index, i, {}}, item.object);
+                Add({sequence.owner, sequence.field, ConfigSelection::Index, i, {},
+                     detail::AbilitySchema::IsSerialBranch(sequence.owner, sequence.field)},
+                    item.object);
         } catch (const std::exception& e) {
             building.issues.push_back(
                 {sequence.owner + "." + sequence.field + "[" + std::to_string(i) + "]: " + e.what(),

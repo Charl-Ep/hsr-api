@@ -58,15 +58,8 @@ struct AnimationSequenceExecutions::State {
         std::array<detail::NativeHooks, 2> hooks;
         std::mutex install;
         std::array<void*, 7> entries{};
-        bool installed = false;
+        bool bound = false;
         std::array<std::size_t, 7> original_indices{};
-        std::array<bool, 2> supported{};
-        bool Pending() const {
-            for (const auto& group : hooks)
-                if (group.Pending())
-                    return true;
-            return false;
-        }
         void* Original(std::size_t logical) const {
             return hooks[static_cast<std::size_t>(detail::AnimationSequenceEntryKind(logical))].Original(
                 original_indices[logical]);
@@ -212,7 +205,7 @@ struct AnimationSequenceExecutions::State {
         std::unique_ptr<Batch> batch;
         for (const auto& s : *clients) {
             if (s->active.load() != GetCurrentThreadId() || !s->supported[static_cast<std::size_t>(kind)] ||
-                !Route().supported[static_cast<std::size_t>(kind)])
+                !Route().hooks[static_cast<std::size_t>(kind)].Ready())
                 continue;
             auto found = s->definitions.find(sequence);
             if (found == s->definitions.end())
@@ -375,12 +368,10 @@ AnimationSequenceExecutions::AnimationSequenceExecutions(MethodResolver& methods
     std::lock_guard<std::mutex> lock(router.install);
     using Kind = AnimationSequenceKind;
     using Op = AnimationSequenceOperation;
-    if (router.installed) {
+    if (router.bound) {
         if (router.entries != entries)
             throw std::invalid_argument("sequence observer belongs to another runtime");
     } else {
-        if (router.Pending())
-            throw std::logic_error("sequence observation installation incomplete");
         const std::array<detail::HookSpec, 7> specs{
             {{"sequence begin", entries[0],
               reinterpret_cast<void*>(&detail::AnimationObjectEntry<&State::Entry<0, Kind::Persistent, Op::Begin>>)},
@@ -405,14 +396,13 @@ AnimationSequenceExecutions::AnimationSequenceExecutions(MethodResolver& methods
                     group.push_back(specs[logical]);
                 }
             try {
-                router.hooks[kind].Install(group);
-                router.supported[kind] = true;
+                router.hooks[kind].Bind(group);
             } catch (const std::exception& e) {
                 state->Log(e.what());
             }
         }
         router.entries = entries;
-        router.installed = true;
+        router.bound = true;
     }
     auto clients = std::make_shared<State::Router::Clients>(*std::atomic_load(&router.clients));
     clients->push_back(state);
@@ -428,6 +418,10 @@ void AnimationSequenceExecutions::ActivateOnCurrentThread() {
     const auto thread = GetCurrentThreadId();
     if (holder_->stopped || (s.owner && s.owner != thread))
         throw std::logic_error("sequence observer stopped or on another thread");
+    if (s.active.load() == thread) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) s.Log(error);
+    if (s.active.load() == thread) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) s.Log(error);
     s.owner = thread;
     s.active.store(thread);
 }
@@ -441,7 +435,7 @@ AnimationSequenceTracking AnimationSequenceExecutions::Track(const AnimationEven
     const auto type = s.metadata.ReadObjectTypeName(built.parent);
     const auto kind = detail::IdentifyAnimationSequence(type);
     if (!kind || !s.supported[static_cast<std::size_t>(*kind)] ||
-        !State::Route().supported[static_cast<std::size_t>(*kind)])
+        !State::Route().hooks[static_cast<std::size_t>(*kind)].Ready())
         return AnimationSequenceTracking::Unsupported;
     GameEntity* entity = nullptr;
     if (!native::Call(s.caster, &entity, built.context).returned || !entity)

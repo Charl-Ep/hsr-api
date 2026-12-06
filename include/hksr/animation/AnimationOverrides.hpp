@@ -1,6 +1,6 @@
 #pragma once
-#include "AnimationControl.hpp"
-#include "AnimationResources.hpp"
+#include <hksr/animation/AnimationControl.hpp>
+#include <hksr/animation/AnimationResources.hpp>
 #include <functional>
 
 namespace hksr::api {
@@ -44,11 +44,16 @@ class HKSR_API ExpressionOverride {
     State* state_;
 };
 
+// Semantic blink-enable sources mapped inside the adapter.
+enum class BlinkSource { Hit };
+HKSR_API int BlinkSourceId(BlinkSource source) noexcept;
+
 // Disables only the supplied official source, not the entire blink mask.
 // A pre-existing disabled source is observed but never claimed or restored.
 class HKSR_API BlinkOverride {
   public:
     BlinkOverride(AnimationOverrideTarget target, int source);
+    BlinkOverride(AnimationOverrideTarget target, BlinkSource source);
     ~BlinkOverride();
     BlinkOverride(const BlinkOverride&) = delete;
     BlinkOverride& operator=(const BlinkOverride&) = delete;

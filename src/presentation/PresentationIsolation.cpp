@@ -1,5 +1,6 @@
 #include <hksr/presentation/PresentationIsolation.hpp>
 #include "../../adapters/presentation/EffectPluginList.hpp"
+#include "../runtime/RuntimeExtensions.hpp"
 #include "../runtime/RuntimeResident.hpp"
 #include "timeline/TimelineWaits.hpp"
 #include "timeline/TimelineEnvironment.hpp"
@@ -31,7 +32,7 @@ struct PresentationIsolation::State {
     std::shared_ptr<Shared> service;
     std::uint64_t client = 0;
     std::map<void*, std::uint32_t> requests;
-    State(RuntimeMetadata&, ReferenceMethods, PresentationIsolationPolicy, Trace);
+    State(RuntimeMetadata&, ReferenceMethods, const EffectAccessMethods&, PresentationIsolationPolicy, Trace);
     ~State();
 };
 struct PresentationIsolation::State::Shared {
@@ -64,17 +65,20 @@ struct PresentationIsolation::State::Shared {
     }
     void Log(const std::string& text) noexcept {
         try {
-            std::lock_guard<std::recursive_mutex> lock(trace_mutex);
-            if (!diagnostics.Publish(text))
-                return;
-            ++tail_errors;
-            last_tail_error = text;
+            {
+                std::lock_guard<std::recursive_mutex> lock(trace_mutex);
+                if (!diagnostics.Publish(text))
+                    return;
+                ++tail_errors;
+                last_tail_error = text;
+            }
             clients.Log(text);
         } catch (...) {
         }
     }
-    Shared(RuntimeMetadata& m, ReferenceMethods refs)
+    Shared(RuntimeMetadata& m, ReferenceMethods refs, const EffectAccessMethods& effect_methods)
         : metadata(detail::RetainRuntimeMetadata(m)), sources(refs), references(refs) {
+        detail::RegisterFrameTailTask(&Shared::ServiceTails);
 
         const auto fields = [this](const char* ns, const char* type) { return metadata->ReadFields(ns, type); };
         const auto log = [this](const std::string& text) { Log(text); };
@@ -130,7 +134,6 @@ struct PresentationIsolation::State::Shared {
             });
         }
         bind("entity effect retirement", [&] {
-            const auto effect_methods = ResolveEffectAccess(m);
             if (!effect_methods.id.code || !effect_methods.released.code || !effect_methods.state.code ||
                 !effect_methods.instance.code || !effect_methods.remove.code)
                 throw std::runtime_error("entity effect retirement bindings incomplete");
@@ -168,7 +171,8 @@ struct PresentationIsolation::State::Shared {
         return *playback;
     }
     void Activate() {
-        if (thread && thread != GetCurrentThreadId())
+        if (thread == GetCurrentThreadId()) return;
+        if (thread)
             throw std::logic_error("presentation isolation cannot migrate engine threads");
         const auto activate = [this](const char* capability, auto& service) {
             if (!service)
@@ -257,10 +261,11 @@ struct PresentationIsolation::State::Shared {
         }
     }
 };
-PresentationIsolation::State::State(RuntimeMetadata& m, ReferenceMethods refs, PresentationIsolationPolicy policy,
+PresentationIsolation::State::State(RuntimeMetadata& m, ReferenceMethods refs, const EffectAccessMethods& effects,
+                                    PresentationIsolationPolicy policy,
                                     Trace trace) {
 
-    service = Shared::Slot().Acquire([&] { return std::make_shared<Shared>(m, refs); });
+    service = Shared::Slot().Acquire([&] { return std::make_shared<Shared>(m, refs, effects); });
     if (service->metadata.get() != &m)
         throw std::invalid_argument("presentation service belongs to another metadata provider");
     client = service->clients.Add(policy, std::move(trace));
@@ -271,9 +276,10 @@ PresentationIsolation::State::State(RuntimeMetadata& m, ReferenceMethods refs, P
 PresentationIsolation::State::~State() {
     service->clients.Detach(client);
 }
-PresentationIsolation::PresentationIsolation(RuntimeMetadata& m, ReferenceMethods refs, PresentationIsolationPolicy p,
+PresentationIsolation::PresentationIsolation(RuntimeMetadata& m, ReferenceMethods refs, const EffectAccessMethods& effects,
+                                             PresentationIsolationPolicy p,
                                              Trace trace)
-    : state_(std::make_unique<State>(m, refs, p, std::move(trace))) {}
+    : state_(std::make_unique<State>(m, refs, effects, p, std::move(trace))) {}
 PresentationIsolation::~PresentationIsolation() = default;
 void PresentationIsolation::ActivateOnCurrentThread() {
     if (state_)
@@ -369,10 +375,5 @@ void PresentationIsolation::Retire() {
     state_->service->CheckThread();
     state_->service->Log("presentation isolation: client retired; shared SDK service retains official playback tails");
     state_.reset();
-}
-namespace detail {
-void ServiceRetiredPresentations() noexcept {
-    PresentationIsolation::State::Shared::ServiceTails();
-}
 }
 }

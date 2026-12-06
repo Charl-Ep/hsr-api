@@ -1,5 +1,5 @@
 #pragma once
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -36,6 +36,6 @@ struct WorldFrameSink {
 };
 HKSR_API WorldFrameMethods ResolveWorldFrameMethods(MethodResolver& resolver,
                                                     const std::vector<DeclaredField>& world_fields);
-HKSR_API void InstallWorldFrameHook(const WorldFrameMethods& methods, WorldFrameSink sink);
+HKSR_API void BindWorldFrameHook(const WorldFrameMethods& methods, WorldFrameSink sink);
 HKSR_API void RemoveWorldFrameHookAtQuiescentPoint();
 }

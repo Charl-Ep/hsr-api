@@ -2,7 +2,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 struct RendererMethods {
@@ -13,6 +13,7 @@ struct RendererMethods {
 // or destroy meshes/materials, perform role matching, or claim ownership.
 class RendererAccess {
   public:
+    HKSR_API RendererAccess();
     HKSR_API explicit RendererAccess(RendererMethods methods);
     HKSR_API ~RendererAccess();
     HKSR_API RendererAccess(const RendererAccess&) noexcept;
@@ -23,6 +24,9 @@ class RendererAccess {
     HKSR_API CallResult SetMaterials(void* renderer, void* material_array) const;
     HKSR_API ObjectResult Bones(void* skinned_renderer) const;
     HKSR_API CallResult SetBones(void* skinned_renderer, void* transform_array) const;
+    HKSR_API bool CanOverrideMesh() const;
+    HKSR_API bool CanOverrideMaterials() const;
+    HKSR_API bool CanOverrideBones() const;
 
   private:
     std::shared_ptr<const RendererMethods> methods_;

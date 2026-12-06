@@ -1,3 +1,11 @@
 @PACKAGE_INIT@
+set(HksrApiNative_DISPLAY_VERSION "@HKSR_API_DISPLAY_VERSION@")
+set(HksrApiNative_BUILD_ID "@HKSR_API_BUILD_ID@")
+if(DEFINED HksrApi_BUILD_ID AND NOT HksrApi_BUILD_ID STREQUAL HksrApiNative_BUILD_ID)
+    set(HksrApiNative_FOUND FALSE)
+    set(HksrApiNative_NOT_FOUND_MESSAGE
+        "HksrApiNative build '${HksrApiNative_BUILD_ID}' does not match HksrApi build '${HksrApi_BUILD_ID}'")
+    return()
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/HksrApiNativeTargets.cmake")
 check_required_components(HksrApiNative)

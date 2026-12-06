@@ -1,5 +1,5 @@
 #pragma once
-#include "../entity/EntityLifecycle.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
 #include <functional>
 #include <memory>
 #include <optional>

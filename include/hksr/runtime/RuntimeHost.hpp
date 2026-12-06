@@ -1,7 +1,8 @@
 #pragma once
-#include "../metadata/RuntimeMetadata.hpp"
-#include "RuntimeThread.hpp"
-#include "../world/WorldFrames.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/runtime/RuntimeThread.hpp>
+#include <hksr/runtime/RuntimeDiagnostics.hpp>
+#include <hksr/world/WorldFrames.hpp>
 #include <memory>
 
 namespace hksr::api {
@@ -24,7 +25,7 @@ class HKSR_API RuntimeClient {
     virtual ~RuntimeClient() = default;
     // Attached metadata worker, NOT Unity's world thread. Bind declarations
     // and construct native consumers only; do not create engine objects here.
-    virtual void Prepare(RuntimeMetadata&, RuntimeCapabilities) = 0;
+    virtual void Prepare(RuntimeMetadata&) = 0;
     // Optional observation scope around the batch: all BeforeFrame calls,
     // then all Frame calls, then AfterFrame in reverse order. A client's
     // failures are isolated; AfterFrame still runs after a throwing callback.

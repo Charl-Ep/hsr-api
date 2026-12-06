@@ -1,26 +1,30 @@
 #pragma once
-#include "../world/WorldPlacement.hpp"
+#include <hksr/world/WorldPlacement.hpp>
 #include <hksr/model/ModelAccess.hpp>
-#include "../control/ActorControl.hpp"
-#include "../animation/AnimationControl.hpp"
-#include "../animation/HitDirection.hpp"
-#include "hits/HitGeometry.hpp"
-#include "events/AnimationEvents.hpp"
-#include "../animation/AdventureConfig.hpp"
-#include "../model/ArtAdmission.hpp"
-#include "../unity/ComponentConfig.hpp"
-#include "../entity/EntityFactory.hpp"
-#include "../managed/ManagedArrays.hpp"
-#include "../managed/ManagedLists.hpp"
-#include "../unity/MeshSkinning.hpp"
-#include "../model/ModelProfile.hpp"
-#include "../unity/OwnedUnityObjects.hpp"
-#include "../model/ProfileInputs.hpp"
-#include "../unity/RendererAccess.hpp"
-#include "../unity/SceneObjects.hpp"
-#include "../unity/UnityAssetAccess.hpp"
-#include "../world/WorldMap.hpp"
+#include <hksr/control/ActorControl.hpp>
+#include <hksr/animation/AnimationControl.hpp>
+#include <hksr/animation/HitDirection.hpp>
+#include <hksr/presentation/hits/HitGeometry.hpp>
+#include <hksr/presentation/events/AnimationEvents.hpp>
+#include <hksr/presentation/effects/EffectAccess.hpp>
+#include <hksr/animation/AdventureConfig.hpp>
+#include <hksr/model/ArtAdmission.hpp>
+#include <hksr/unity/ComponentConfig.hpp>
+#include <hksr/entity/EntityFactory.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
+#include <hksr/managed/ManagedLists.hpp>
+#include <hksr/unity/MeshSkinning.hpp>
+#include <hksr/model/ModelProfile.hpp>
+#include <hksr/unity/OwnedUnityObjects.hpp>
+#include <hksr/model/ProfileInputs.hpp>
+#include <hksr/unity/RendererAccess.hpp>
+#include <hksr/unity/SceneObjects.hpp>
+#include <hksr/unity/UnityAssetAccess.hpp>
+#include <hksr/unity/VisualObjects.hpp>
+#include <hksr/world/WorldMap.hpp>
 #include <functional>
+#include <hksr/model/MaterialConsumerDrain.hpp>
+#include <hksr/animation/ActorExpressionProfile.hpp>
 
 namespace hksr::api {
 // Native value assembly only. Resolving this does not allocate managed objects,
@@ -59,16 +63,12 @@ struct PresentationBindings {
     ActorControlMethods actor_control;
     HitGeometryMethods hit_geometry;
     HitDirectionMethods hit_direction;
+    EffectAccessMethods effects;
+    std::function<std::unique_ptr<MaterialConsumerDrain>()> material_consumers;
+    std::function<std::unique_ptr<ActorExpressionProfile>()> expression_profiles;
     std::vector<std::string> errors;
 };
 // Select from the provider that actually opened this domain, not a Framework
 // version constant. This does not qualify unknown future versions.
 HKSR_API PresentationBindings ResolvePresentationBindings(RuntimeMetadata& metadata);
-// Shared declaration-only composition for update audits. Uses the very same
-// method/field requests as production; no module lookup, hooks or game calls.
-// Dynamic constructed event-list types and native skinning remain empty here
-// and are completed by the RuntimeMetadata overload. This is not readiness.
-using DeclaredFieldLookup = std::function<std::vector<DeclaredField>(const char*, const char*)>;
-HKSR_API PresentationBindings ResolvePresentationDeclarations(MethodResolver& methods,
-                                                              const DeclaredFieldLookup& fields);
 }

@@ -35,6 +35,7 @@ struct Fixture {
     int next = 0, posts = 0, stops = 0, alive_reads = 0, fail_alive_at = 0, fail_retain_at = 0, retains = 0;
     Manager manager;
     int queue = 1, name = 2, emitter = 3, callback_info = 4, banks = 5;
+    int expected_fade_ms = 0;
     bool alive = true, sync_begin = false, sync_end = false, empty_end = false, reject = false, stop_callback = false;
     std::uint32_t next_event = 10;
     std::deque<Delegate> delegates;
@@ -165,7 +166,7 @@ std::uint32_t __fastcall IdAt(void* value, int index, void*) {
     return static_cast<std::vector<std::uint32_t>*>(value)->at(index);
 }
 void __fastcall StopPlaying(std::uint32_t action, std::uint32_t playing, int milliseconds, void*) {
-    Check(action == 0 && milliseconds == 0 && playing >= 100, "scoped playing stop ABI");
+    Check(action == 0 && milliseconds == fixture->expected_fade_ms && playing >= 100, "scoped playing stop ABI");
     auto& e = fixture->entries.at(playing - 100);
     Check(e.playing, "only current playing ID");
     e.playing = false;
@@ -266,6 +267,19 @@ void Run() {
         f.alive = false;
         request.Service();
         Check(request.Status().cancelled && request.Status().closed && f.stops == 1, "dead native emitter");
+    }
+    {
+        Fixture f;
+        fixture = &f;
+        f.sync_begin = true;
+        f.stop_callback = true;
+        f.expected_fade_ms = 500;
+        OwnedSoundRequest request(Services());
+        Start(request);
+        request.Cancel(500);
+        request.Cancel();
+        request.Service();
+        Check(request.Status().closed && f.stops == 1 && f.roots.empty(), "authored fade survives retirement");
     }
     {
         Fixture f;
@@ -496,6 +510,40 @@ void Run() {
         rejected = true;
     }
     Check(rejected, "overlapping native delegate fields");
+    {
+        Fixture f;
+        fixture = &f;
+        int group = 11, state = 12;
+        struct SwitchLog {
+            int calls = 0;
+            void* manager = nullptr;
+            void* group = nullptr;
+            void* state = nullptr;
+            void* emitter = nullptr;
+        };
+        static SwitchLog log;
+        log = {};
+        auto set_switch = [](void* manager, void* g, void* s, void* emitter, void*) -> bool {
+            ++log.calls;
+            log.manager = manager;
+            log.group = g;
+            log.state = s;
+            log.emitter = emitter;
+            return true;
+        };
+        SoundAccess with_switch(SoundAccessMethods{{}, {}, M(&Alive), M(+set_switch)});
+        const auto ok = with_switch.SetSwitch(&f.manager, &group, &state, &f.emitter);
+        Check(ok.read.returned && ok.value && log.calls == 1 && log.manager == &f.manager && log.group == &group &&
+                  log.state == &state && log.emitter == &f.emitter,
+              "SetSwitch submits to live emitter");
+        f.alive = false;
+        const auto dead = with_switch.SetSwitch(&f.manager, &group, &state, &f.emitter);
+        Check(!dead.read.returned && log.calls == 1, "SetSwitch skips dead emitter without listener fallback");
+        SoundAccess without_switch(SoundAccessMethods{{}, {}, M(&Alive)});
+        f.alive = true;
+        const auto missing = without_switch.SetSwitch(&f.manager, &group, &state, &f.emitter);
+        Check(!missing.read.returned && log.calls == 1, "SetSwitch degrades safely when optional binding absent");
+    }
 }
 }
 int main() {

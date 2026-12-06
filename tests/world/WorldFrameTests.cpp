@@ -1,4 +1,5 @@
 #include <hksr/world/WorldFrames.hpp>
+#include "../../src/platform/NativeHooks.hpp"
 #include <hksr/metadata/RuntimeMetadata.hpp>
 #include <Windows.h>
 #include <iostream>
@@ -114,7 +115,9 @@ void TestWorldFrames() {
         {static_phase,
          {"RPG.GameCore", "GameWorld", "BindAdventurePhase", "RPG.Client.AdventurePhase", offsetof(TestWorld, phase)}});
     Check(with_instance.has_phase_offset && with_instance.phase_offset == offsetof(TestWorld, phase));
-    InstallWorldFrameHook(methods, {Consume, Failure, &phase});
+    BindWorldFrameHook(methods, {Consume, Failure, &phase});
+    Check(hksr::api::detail::NativeHooks::InstallBound().empty());
+    Check(hksr::api::detail::NativeHooks::InstallBound().empty());
     Check(InvokeOriginal() && consumed == 1 && originals == 1);
     TestModelRelease(); // independent group install/remove while world hook stays active
     disposing = true;

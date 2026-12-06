@@ -16,16 +16,9 @@ struct TimelineTasks::State {
     struct Router {
         std::array<NativeHooks, TimelineTaskCount> hooks;
         std::array<std::size_t, 32> original_indices{};
-        std::array<bool, TimelineTaskCount> supported{};
         std::mutex install;
         std::shared_ptr<State> current;
-        bool installed = false;
-        bool Pending() const {
-            for (const auto& group : hooks)
-                if (group.Pending())
-                    return true;
-            return false;
-        }
+        bool bound = false;
         void* Original(std::size_t logical) const {
             return hooks[static_cast<std::size_t>(TimelineEntryTask(logical))].Original(original_indices[logical]);
         }
@@ -185,7 +178,7 @@ struct TimelineTasks::State {
     static Invocation* Enter(TimelineTaskCall call) noexcept {
         const auto state = std::atomic_load(&Route().current);
         if (!state || state->thread.load() != GetCurrentThreadId() ||
-            !Route().supported[static_cast<std::size_t>(call.task)])
+            !Route().hooks[static_cast<std::size_t>(call.task)].Ready())
             return nullptr;
         std::unique_ptr<Invocation> inv;
         try {
@@ -275,11 +268,9 @@ TimelineTasks::TimelineTasks(MethodResolver& m, ReferenceMethods refs, TimelineR
     std::lock_guard<std::mutex> lock(r.install);
     if (std::atomic_load(&r.current))
         throw std::logic_error("Timeline task scopes already owned");
-    if (r.Pending() && !r.installed)
-        throw std::logic_error("Timeline task hook installation incomplete");
     auto state = std::make_shared<State>(m, refs, fields, std::move(identify), std::move(before), std::move(after),
                                          std::move(trace));
-    if (!r.installed) {
+    if (!r.bound) {
         using T = TimelineTask;
         using S = TimelineTaskStep;
         const auto& entries = state->binding.entries;
@@ -362,13 +353,12 @@ TimelineTasks::TimelineTasks(MethodResolver& m, ReferenceMethods refs, TimelineR
                     group.push_back(specs[logical]);
                 }
             try {
-                r.hooks[task].Install(group);
-                r.supported[task] = true;
+                r.hooks[task].Bind(group);
             } catch (const std::exception& e) {
                 state->Log(e.what());
             }
         }
-        r.installed = true;
+        r.bound = true;
     }
     holder_ = new Holder{state};
     std::atomic_store(&r.current, std::move(state));
@@ -381,6 +371,8 @@ void TimelineTasks::ActivateOnCurrentThread() {
         return;
     DWORD empty = 0;
     const auto id = GetCurrentThreadId();
+    if (holder_->state->thread.load() == GetCurrentThreadId()) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) holder_->state->Log(error);
     if (!holder_->state->thread.compare_exchange_strong(empty, id) && empty != id)
         throw std::logic_error("Timeline tasks cannot migrate engine threads");
 }

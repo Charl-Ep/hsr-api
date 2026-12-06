@@ -1,10 +1,11 @@
 #pragma once
-#include "PresentationSources.hpp"
-#include "PresentationPolicy.hpp"
+#include <hksr/presentation/PresentationSources.hpp>
+#include <hksr/presentation/PresentationPolicy.hpp>
 #include <functional>
 
 namespace hksr::api {
 class OwnedTimeline;
+struct EffectAccessMethods;
 namespace detail {
 void ServiceRetiredPresentations() noexcept;
 }
@@ -13,7 +14,8 @@ void ServiceRetiredPresentations() noexcept;
 class PresentationIsolation {
   public:
     using Trace = std::function<void(const std::string&)>;
-    HKSR_API PresentationIsolation(RuntimeMetadata&, ReferenceMethods, PresentationIsolationPolicy, Trace);
+    HKSR_API PresentationIsolation(RuntimeMetadata&, ReferenceMethods, const EffectAccessMethods&,
+                                    PresentationIsolationPolicy, Trace);
     HKSR_API ~PresentationIsolation();
     PresentationIsolation(const PresentationIsolation&) = delete;
     PresentationIsolation& operator=(const PresentationIsolation&) = delete;

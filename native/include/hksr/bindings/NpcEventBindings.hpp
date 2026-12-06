@@ -1,7 +1,7 @@
 #pragma once
-#include "EventRegistrationLease.hpp"
-#include "../../animation/AdventureConfig.hpp"
-#include "../../entity/EntityAccess.hpp"
+#include <hksr/presentation/events/EventRegistrationLease.hpp>
+#include <hksr/animation/AdventureConfig.hpp>
+#include <hksr/entity/EntityAccess.hpp>
 
 namespace hksr::api {
 // Explicit low-level composition for synthetic or custom providers.

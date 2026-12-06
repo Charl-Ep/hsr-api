@@ -107,9 +107,9 @@ AnimationConstructionSubscription::AnimationConstructionSubscription(MethodResol
     if (router.entry && router.entry != method.code)
         throw std::invalid_argument("event construction belongs to another runtime");
     if (!router.entry) {
-        if (router.hook.Pending())
+        if (router.hook.HasEntries())
             throw std::logic_error("event construction installation incomplete");
-        router.hook.Install({{"animation event construction", method.code,
+        router.hook.Bind({{"animation event construction", method.code,
                               reinterpret_cast<void*>(&AnimationConstructionEntry<&State::Detour>)}});
         router.entry = method.code;
     }
@@ -124,6 +124,7 @@ AnimationConstructionSubscription::AnimationConstructionSubscription(MethodResol
 AnimationConstructionSubscription::~AnimationConstructionSubscription() {
     Stop();
 }
+void AnimationConstructionSubscription::RequireReady() { State::Route().hook.RequireReady(); }
 void AnimationConstructionSubscription::Stop() noexcept {
     if (!state_)
         return;

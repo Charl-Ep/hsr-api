@@ -1,7 +1,7 @@
 #pragma once
-#include "../metadata/RuntimeMetadata.hpp"
-#include "EntityFactory.hpp"
-#include "../math/SpatialTypes.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/entity/EntityFactory.hpp>
+#include <hksr/math/SpatialTypes.hpp>
 #include <memory>
 
 namespace hksr::api {

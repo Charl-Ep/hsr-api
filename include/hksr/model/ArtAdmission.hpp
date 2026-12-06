@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -33,26 +33,6 @@ class ArtAdmission {
   private:
     std::shared_ptr<const ArtAdmissionMethods> methods_;
 };
-struct VisualObjectMethods {
-    Method initialize, set_active, clone_under_parent, component_game_object, child_count;
-    std::vector<std::string> binding_errors;
-};
-class VisualObjects {
-  public:
-    HKSR_API explicit VisualObjects(VisualObjectMethods methods);
-    HKSR_API ~VisualObjects();
-    HKSR_API VisualObjects(const VisualObjects&) noexcept;
-    HKSR_API VisualObjects& operator=(const VisualObjects&) noexcept;
-    HKSR_API CallResult Initialize(void* allocated_game_object) const;
-    HKSR_API CallResult SetActive(void* game_object, bool active) const;
-    HKSR_API ObjectResult CloneUnderParent(void* source, void* parent_transform, bool world_position_stays) const;
-    HKSR_API ObjectResult GameObject(void* component) const;
-    HKSR_API Observed<int> ChildCount(void* transform) const;
-
-  private:
-    std::shared_ptr<const VisualObjectMethods> methods_;
-};
 HKSR_API ArtAdmissionMethods ResolveArtAdmissionMethods(MethodResolver& source,
                                                         const std::vector<DeclaredField>& model_fields);
-HKSR_API VisualObjectMethods ResolveVisualObjectMethods(MethodResolver& source);
 }

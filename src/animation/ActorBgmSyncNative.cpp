@@ -1,4 +1,5 @@
 #include "ActorBgmSyncNative.hpp"
+#include "../managed/ReflectionFieldMethods.hpp"
 #include <hksr/model/ModelAccess.hpp>
 #include "../../adapters/animation/BgmSyncBindings.hpp"
 #include "ActorBgmSyncCalls.hpp"
@@ -65,8 +66,7 @@ struct ActorBgmSyncFactory::State : BgmSyncBindings {
     BgmSyncReferenceField Ref(const BgmSyncInputType& type, const char* name, const char* expected) {
         Field(*metadata, type.kind, name, expected);
         auto* text = Keep(metadata->NewStringUtf8(name));
-        const auto get = metadata->Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                           {"System.String", "System.Reflection.BindingFlags"});
+        const auto get = hksr::api::detail::ResolveReflectionFieldLookup(*metadata);
         ObjectResult result;
         result.call = native::Call(get, &result.object, type.system, text, 54);
         auto* object = Keep(result);

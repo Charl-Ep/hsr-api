@@ -1,6 +1,6 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
-#include "../../world/WorldPlacement.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/world/WorldPlacement.hpp>
 
 namespace hksr::api {
 struct MovementGeometry {

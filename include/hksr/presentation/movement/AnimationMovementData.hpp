@@ -1,6 +1,6 @@
 #pragma once
 #include <hksr/math/SpatialTypes.hpp>
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <functional>
 #include <memory>
 

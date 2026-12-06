@@ -1,6 +1,6 @@
 #pragma once
-#include "EffectAccess.hpp"
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/presentation/effects/EffectAccess.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <functional>
 
 namespace hksr::api {

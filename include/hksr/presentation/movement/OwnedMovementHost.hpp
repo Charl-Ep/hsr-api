@@ -1,7 +1,7 @@
 #pragma once
-#include "AnimationMovementAccess.hpp"
-#include "../../entity/EntityLifecycle.hpp"
-#include "../../managed/ManagedRoots.hpp"
+#include <hksr/presentation/movement/AnimationMovementAccess.hpp>
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
 
 namespace hksr::api {
 // All callbacks run synchronously on the entity owner thread. Registration

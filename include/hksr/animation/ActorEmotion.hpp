@@ -22,6 +22,9 @@ class ActorEmotionSetup {
     };
     HKSR_API ActorEmotionSetup(ActorEmotionMethods, ReferenceMethods);
     HKSR_API void Apply(void* emotion, void* data, void* config_type, bool graph_mode);
+    // Caller retains the explicit official configuration. Strict Graph path:
+    // a missing Graph is a failure, never ready=true. No Data/path dependency.
+    HKSR_API void ApplyConfiguration(void* emotion, void* rooted_configuration);
     // Call only after the owning entity has actually been disposed.
     HKSR_API bool Close();
     const Status& State() const {

@@ -1,4 +1,5 @@
 #include "../../../adapters/presentation/EffectSchemaBindings.hpp"
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include "../../../adapters/presentation/EffectHookBridge.hpp"
 #include "../../../adapters/presentation/EffectObservationCalls.hpp"
 #include "EffectQueries.hpp"
@@ -25,7 +26,6 @@ struct EffectQueries::State {
         NativeHooks hooks;
         std::mutex install;
         std::shared_ptr<State> current;
-        bool installed = false;
     };
     static Router& Route() {
         static auto* value = new Router;
@@ -85,8 +85,7 @@ struct EffectQueries::State {
         request_offset = layout.request;
         id_offset = layout.id;
         clone = m.Resolve("System", "Object", "MemberwiseClone", "System.Object", {});
-        get_field = m.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                              {"System.String", "System.Reflection.BindingFlags"});
+        get_field = hksr::api::detail::ResolveReflectionFieldLookup(m);
     }
     void Log(const std::string& message) noexcept {
         try {
@@ -237,13 +236,10 @@ EffectQueries::EffectQueries(MethodResolver& m, ObjectMetadata& d, ManagedObject
     std::lock_guard<std::mutex> lock(r.install);
     if (std::atomic_load(&r.current))
         throw std::logic_error("effect query adapter already owned");
-    if (r.hooks.Pending() && !r.installed)
-        throw std::logic_error("effect query hook installation incomplete");
     auto state = std::make_shared<State>(m, d, o, refs, fields, std::move(source), std::move(trace));
-    if (!r.hooks.Pending()) {
+    if (!r.hooks.HasEntries()) {
         const auto find = ResolveEffectUniqueQuery(m);
-        r.hooks.Install({{"effect name query", find.code, reinterpret_cast<void*>(&EffectQueryEntry<&State::Find>)}});
-        r.installed = true;
+        r.hooks.Bind({{"effect name query", find.code, reinterpret_cast<void*>(&EffectQueryEntry<&State::Find>)}});
     }
     holder_ = new Holder{state};
     std::atomic_store(&r.current, std::move(state));
@@ -254,6 +250,7 @@ EffectQueries::~EffectQueries() {
 void EffectQueries::ActivateOnCurrentThread() {
     if (!holder_)
         return;
+    State::Route().hooks.RequireReady();
     DWORD empty = 0;
     const auto id = GetCurrentThreadId();
     if (!holder_->state->thread.compare_exchange_strong(empty, id) && empty != id)

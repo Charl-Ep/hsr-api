@@ -66,7 +66,7 @@ struct Resolver : MethodResolver {
 }
 void TestModelRelease() {
     Resolver resolver;
-    InstallModelReleaseHooks(resolver);
+    BindModelReleaseHooks(resolver);
     auto token = RegisterModelRelease(model, {Before, Failure, &component});
     nested = true;
     Art(model, true, &metadata);
@@ -95,7 +95,7 @@ void TestModelRelease() {
     Check(order == std::vector<int>({4}));
     RemoveModelReleaseHooksAtQuiescentPoint();
     // Other hook services own their own registrations and are not removed.
-    InstallModelReleaseHooks(resolver);
+    BindModelReleaseHooks(resolver);
     RemoveModelReleaseHooksAtQuiescentPoint();
     std::cout
         << "Model release hook tests passed: pre-release order, nested boundaries, generations and original errors.\n";

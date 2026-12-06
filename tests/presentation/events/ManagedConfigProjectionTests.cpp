@@ -398,7 +398,8 @@ void TestManagedConfigProjection() {
     AnimationEventPolicy policy(
         provider, provider, provider, provider, [&](auto* ns, auto* name) { return provider.Schema(ns, name); }, refs,
         [&](GameEntity* e) { return EntityCreationScope::ContainsOwned(e, &owner_tag); },
-        [&](const auto& line) { log.push_back(line); }, DisabledOwnedAnimationTasks({}, {}),
+        [&](const auto& line) { log.push_back(line); },
+        DisabledOwnedAnimationTasks({false, true, false, false}, {false, false}),
         {{"RPG.GameCore.HeadLookAt", "PerformerType"}});
     EntityCreationScope creation(reinterpret_cast<GameWorld*>(&world), &owner_tag);
     EntityCreationScope::FactoryCompleted(reinterpret_cast<GameWorld*>(&world), entity);

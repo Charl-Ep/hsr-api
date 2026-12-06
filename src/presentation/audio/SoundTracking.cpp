@@ -47,7 +47,7 @@ struct SoundTracking::State {
         return record && Field(record, pending ? l.pending_callback : l.playing_callback) == callback &&
                Field(record, pending ? l.pending_emitter : l.playing_emitter) == emitter;
     }
-    SoundPresence Visit(void* manager, std::uint32_t id, void* callback, void* emitter, bool stop) {
+    SoundPresence Visit(void* manager, std::uint32_t id, void* callback, void* emitter, bool stop, int fade_ms = 0) {
         if (!manager || !callback || !emitter)
             throw std::invalid_argument("audio request identity missing");
         const auto& m = binding.methods;
@@ -99,7 +99,7 @@ struct SoundTracking::State {
                 out.playing = true;
                 // Zero is not a scoped playing capability, even if present in
                 // corrupted input. Never pass an all-playing sentinel to Wwise.
-                if (stop && (!playing || !native::CallVoid(m.stop_playing, std::uint32_t{0}, playing, 0).returned))
+                if (stop && (!playing || !native::CallVoid(m.stop_playing, std::uint32_t{0}, playing, fade_ms).returned))
                     throw std::runtime_error("audio playing stop outcome unknown");
             }
         } catch (...) {
@@ -119,7 +119,10 @@ SoundPresence SoundTracking::Observe(void* manager, std::uint32_t id, void* call
     return state_->Visit(manager, id, callback, emitter, false);
 }
 CallResult SoundTracking::Stop(void* manager, std::uint32_t id, void* callback, void* emitter) {
-    state_->Visit(manager, id, callback, emitter, true);
+    return Stop(manager, id, callback, emitter, 0);
+}
+CallResult SoundTracking::Stop(void* manager, std::uint32_t id, void* callback, void* emitter, int fade_ms) {
+    state_->Visit(manager, id, callback, emitter, true, fade_ms);
     return {true, 0};
 }
 bool SoundTracking::Close() {

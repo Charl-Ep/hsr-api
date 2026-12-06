@@ -31,9 +31,14 @@ template <class Service> class PresentationServiceSlot {
 // Retired owners retain policy values but no client callback or DLL dependency.
 class PresentationClients {
     using Key = std::tuple<std::uintptr_t, std::uintptr_t, std::uint64_t>;
+    struct TraceSlot {
+        std::recursive_mutex call_mutex;
+        bool active = true;
+        PresentationIsolation::Trace trace;
+    };
     struct Client {
         PresentationIsolationPolicy policy;
-        PresentationIsolation::Trace trace;
+        std::shared_ptr<TraceSlot> trace;
         bool camera_presentations = true;
     };
     struct Source {
@@ -52,14 +57,28 @@ class PresentationClients {
 
   public:
     std::uint64_t Add(PresentationIsolationPolicy policy, PresentationIsolation::Trace trace) {
+        auto slot = std::make_shared<TraceSlot>();
+        slot->trace = std::move(trace);
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         const auto id = ++next_;
-        clients_.emplace(id, Client{policy, std::move(trace)});
+        clients_.emplace(id, Client{policy, std::move(slot)});
         return id;
     }
     void Detach(std::uint64_t id) {
-        std::lock_guard<std::recursive_mutex> lock(mutex_);
-        clients_.erase(id);
+        std::shared_ptr<TraceSlot> slot;
+        {
+            std::lock_guard<std::recursive_mutex> lock(mutex_);
+            const auto found = clients_.find(id);
+            if (found != clients_.end()) {
+                slot = std::move(found->second.trace);
+                clients_.erase(found);
+            }
+        }
+        if (slot) {
+            std::lock_guard<std::recursive_mutex> call_lock(slot->call_mutex);
+            slot->active = false;
+            slot->trace = {};
+        }
     }
     void Remember(std::uint64_t id, EntityOrigin origin) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -120,20 +139,19 @@ class PresentationClients {
     }
     void Log(const std::string& text) noexcept {
         try {
-            std::lock_guard<std::recursive_mutex> lock(mutex_);
-            // IDs permit callbacks to detach themselves without invalidating
-            // iteration. No callback may survive Detach's return on another thread.
-            std::vector<std::uint64_t> ids;
-            for (const auto& c : clients_)
-                ids.push_back(c.first);
-            for (auto id : ids) {
-                const auto i = clients_.find(id);
-                if (i == clients_.end())
-                    continue;
-                const auto trace = i->second.trace;
-                if (trace)
+            std::vector<std::shared_ptr<TraceSlot>> slots;
+            {
+                std::lock_guard<std::recursive_mutex> lock(mutex_);
+                slots.reserve(clients_.size());
+                for (const auto& c : clients_)
+                    if (c.second.trace)
+                        slots.push_back(c.second.trace);
+            }
+            for (const auto& slot : slots) {
+                std::lock_guard<std::recursive_mutex> call_lock(slot->call_mutex);
+                if (slot->active && slot->trace)
                     try {
-                        trace(text);
+                        slot->trace(text);
                     } catch (...) {
                     }
             }

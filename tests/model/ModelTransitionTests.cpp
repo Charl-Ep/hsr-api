@@ -1,7 +1,7 @@
 #include <hksr/model/ModelTransition.hpp>
 #include <hksr/model/ModelAccess.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <Windows.h>
 #include <map>
 #include <cstring>

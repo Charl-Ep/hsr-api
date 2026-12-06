@@ -21,7 +21,7 @@ struct RuntimeClientRecord {
             out.phase = RuntimeHostPhase::Stopping;
         return out;
     }
-    void Finish(RuntimeHostPhase phase, const char* error = nullptr) {
+    void Finish(RuntimeHostPhase phase, const char *error = nullptr) {
         client.reset(); // Release before publishing completion, outside status lock.
         std::lock_guard<std::mutex> lock(mutex);
         status.phase = phase;
@@ -43,7 +43,7 @@ class RuntimeClients {
     void Prune() {
         std::lock_guard<std::mutex> lock(mutex_);
         records_.erase(std::remove_if(records_.begin(), records_.end(),
-                                      [](const auto& record) {
+                                      [](const auto &record) {
                                           const auto phase = record->Read().phase;
                                           return phase == RuntimeHostPhase::Stopped ||
                                                  phase == RuntimeHostPhase::Failed;
@@ -53,8 +53,8 @@ class RuntimeClients {
 
   public:
     bool HasPending() {
-        for (const auto& record : Snapshot())
-            if (record->Read().phase == RuntimeHostPhase::Starting)
+        for (const auto &record : Snapshot())
+            if (record->Read().phase == RuntimeHostPhase::Starting && !record->Read().prepared)
                 return true;
         return false;
     }
@@ -66,9 +66,9 @@ class RuntimeClients {
         records_.push_back(record);
         return record;
     }
-    template <class Prepare> void PreparePending(Prepare&& prepare) {
-        for (const auto& record : Snapshot()) {
-            if (record->Read().phase != RuntimeHostPhase::Starting)
+    template <class Prepare> void PreparePending(Prepare &&prepare) {
+        for (const auto &record : Snapshot()) {
+            if (record->Read().phase != RuntimeHostPhase::Starting || record->Read().prepared)
                 continue;
             if (record->stop.load()) {
                 record->Finish(RuntimeHostPhase::Stopped);
@@ -78,8 +78,7 @@ class RuntimeClients {
                 prepare(*record->client);
                 std::lock_guard<std::mutex> lock(record->mutex);
                 record->status.prepared = true;
-                record->status.phase = record->stop.load() ? RuntimeHostPhase::Stopping : RuntimeHostPhase::Running;
-            } catch (const std::exception& e) {
+            } catch (const std::exception &e) {
                 record->Finish(RuntimeHostPhase::Failed, e.what());
             } catch (...) {
                 record->Finish(RuntimeHostPhase::Failed, "unknown client preparation failure");
@@ -87,36 +86,43 @@ class RuntimeClients {
         }
         Prune();
     }
+    void PublishPrepared() {
+        for (const auto &record : Snapshot()) {
+            std::lock_guard<std::mutex> lock(record->mutex);
+            if (record->status.phase == RuntimeHostPhase::Starting && record->status.prepared)
+                record->status.phase = record->stop.load() ? RuntimeHostPhase::Stopping : RuntimeHostPhase::Running;
+        }
+    }
     // Infrastructure failure affects pending registrations, not already-running
     // clients. A failed late worker attachment must not stop existing owners.
-    void FailPending(const char* error) {
-        for (const auto& record : Snapshot())
+    void FailPending(const char *error) {
+        for (const auto &record : Snapshot())
             if (record->Read().phase == RuntimeHostPhase::Starting)
                 record->Finish(record->stop.load() ? RuntimeHostPhase::Stopped : RuntimeHostPhase::Failed, error);
         Prune();
     }
-    void FailStartup(const char* error) {
-        for (const auto& record : Snapshot())
+    void FailStartup(const char *error) {
+        for (const auto &record : Snapshot())
             record->Finish(record->stop.load() ? RuntimeHostPhase::Stopped : RuntimeHostPhase::Failed, error);
         Prune();
     }
-    template <class Report> void Deliver(const WorldFrame& frame, Report&& report) {
+    template <class Report> void Deliver(const WorldFrame &frame, Report &&report) {
         struct Delivery {
             std::shared_ptr<RuntimeClientRecord> record;
             bool stopping = false, done = false;
         };
         std::vector<Delivery> batch;
-        for (const auto& record : Snapshot()) {
+        for (const auto &record : Snapshot()) {
             const auto phase = record->Read().phase;
             if (phase != RuntimeHostPhase::Running && phase != RuntimeHostPhase::Stopping)
                 continue;
             batch.push_back({record, record->stop.load(), false});
         }
-        const auto invoke = [&](const auto& record, auto&& operation) {
+        const auto invoke = [&](const auto &record, auto &&operation) {
             try {
                 operation();
                 return true;
-            } catch (const std::exception& e) {
+            } catch (const std::exception &e) {
                 {
                     std::lock_guard<std::mutex> lock(record->mutex);
                     ++record->status.frame_failures;
@@ -133,8 +139,8 @@ class RuntimeClients {
             }
             return false;
         };
-        for (auto& item : batch) {
-            const auto& record = item.record;
+        for (auto &item : batch) {
+            const auto &record = item.record;
             {
                 std::lock_guard<std::mutex> lock(record->mutex);
                 ++record->status.frames;
@@ -143,7 +149,7 @@ class RuntimeClients {
             }
             invoke(record, [&] { record->client->BeforeFrame(frame, item.stopping); });
         }
-        for (auto& item : batch)
+        for (auto &item : batch)
             invoke(item.record, [&] { item.done = item.record->client->Frame(frame, item.stopping); });
         for (auto i = batch.rbegin(); i != batch.rend(); ++i) {
             // Do not announce completion before the final observer cleanup.
@@ -155,4 +161,4 @@ class RuntimeClients {
         Prune();
     }
 };
-}
+} // namespace hksr::api::detail

@@ -1,5 +1,5 @@
 #pragma once
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstdint>
 
 namespace hksr::api {
@@ -25,6 +25,7 @@ struct ModelReleaseSink {
 // Sink context must outlive in-flight delivery. No ownership of game objects.
 HKSR_API ModelBindingToken RegisterModelRelease(CharacterModelComponent* model, ModelReleaseSink sink);
 HKSR_API void ForgetModelRelease(ModelBindingToken token);
-HKSR_API void InstallModelReleaseHooks(MethodResolver& resolver);
+HKSR_API void BindModelReleaseHooks(MethodResolver& resolver);
 HKSR_API void RemoveModelReleaseHooksAtQuiescentPoint();
+HKSR_API bool ModelReleaseHooksReady();
 }

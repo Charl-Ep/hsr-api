@@ -3,6 +3,7 @@
 #include <hksr/model/ModelRelease.hpp>
 #include "../metadata/ResolveBatch.hpp"
 #include "../platform/NativeHooks.hpp"
+#include "../runtime/RuntimeExtensions.hpp"
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -55,6 +56,7 @@ struct ReleaseCallbacks {
 ModelBindingToken RegisterModelRelease(CharacterModelComponent* model, ModelReleaseSink sink) {
     if (!model || !sink.before || !sink.failure)
         throw std::invalid_argument("model release needs a model, consumer and failure reporter");
+    hooks.RequireReady();
     std::lock_guard<std::mutex> lock(registrations_mutex);
     if (registrations.count(model))
         throw std::logic_error("model already has a release consumer");
@@ -71,10 +73,12 @@ void ForgetModelRelease(ModelBindingToken token) {
 void RemoveModelReleaseHooksAtQuiescentPoint() {
     hooks.Remove();
 }
-void InstallModelReleaseHooks(MethodResolver& resolver) {
+bool ModelReleaseHooksReady() { return hooks.Ready(); }
+void BindModelReleaseHooks(MethodResolver& resolver) {
+    detail::RegisterCapabilityProbe(detail::RuntimeCapabilitySlot::ModelRelease, ModelReleaseHooksReady);
     const auto bindings = detail::ResolveModelReleaseBindings(resolver);
     const auto art = bindings.art_unload, root = bindings.root_release;
-    hooks.Install({{"OnArtNodeUnload", art.code, detail::ModelReleaseThunk<ReleaseCallbacks>::ArtAddress()},
+    hooks.Bind({{"OnArtNodeUnload", art.code, detail::ModelReleaseThunk<ReleaseCallbacks>::ArtAddress()},
                    {"_ReleaseRootModel", root.code, detail::ModelReleaseThunk<ReleaseCallbacks>::RootAddress()}});
 }
 }

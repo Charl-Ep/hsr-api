@@ -1,4 +1,5 @@
 #include <hksr/entity/LifecycleHooks.hpp>
+#include "../../src/platform/NativeHooks.hpp"
 #include <hksr/metadata/MetadataResolver.hpp>
 #include <Windows.h>
 #include <iostream>
@@ -62,7 +63,8 @@ void TestLifecycleHooks() {
          {"RPG.GameCore",
           "GameEntity",
           {{"Dispose", "System.Void", {}, false, {reinterpret_cast<void*>(&NativeDispose), &method_info}}}}});
-    InstallEntityLifecycleHooks(resolver);
+    BindEntityLifecycleHooks(resolver);
+    Check(hksr::api::detail::NativeHooks::InstallBound().empty());
     auto& tracked = TrackedEntities();
     const auto token = tracked.Track(entity);
     unsigned observed = 0;
@@ -108,7 +110,8 @@ void TestLifecycleHooks() {
         Check(create_calls == 3 && receipt.Receipt().entities.empty());
     }
     // A later installation is explicit and works without duplicate hooks.
-    InstallEntityLifecycleHooks(resolver);
+    BindEntityLifecycleHooks(resolver);
+    Check(hksr::api::detail::NativeHooks::InstallBound().empty());
     RemoveEntityLifecycleHooksAtQuiescentPoint();
     MetadataResolver broken({{"RPG.GameCore",
                               "GameWorld",
@@ -127,7 +130,8 @@ void TestLifecycleHooks() {
                               {{"Dispose", "System.Void", {}, false, {reinterpret_cast<void*>(1), &method_info}}}}});
     bool failed = false;
     try {
-        InstallEntityLifecycleHooks(broken);
+        BindEntityLifecycleHooks(broken);
+        failed = !hksr::api::detail::NativeHooks::InstallBound().empty();
     } catch (const std::exception&) {
         failed = true;
     }
@@ -138,7 +142,9 @@ void TestLifecycleHooks() {
         Check(receipt.Receipt().entities.empty());
     }
     // A failed second hook must not strand the first hook or prevent retry.
-    InstallEntityLifecycleHooks(resolver);
+    RemoveEntityLifecycleHooksAtQuiescentPoint();
+    BindEntityLifecycleHooks(resolver);
+    Check(hksr::api::detail::NativeHooks::InstallBound().empty());
     RemoveEntityLifecycleHooksAtQuiescentPoint();
     std::cout << "Actual native hook install/forward/remove tests passed in test process only.\n";
 }

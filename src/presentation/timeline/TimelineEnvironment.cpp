@@ -18,7 +18,7 @@ struct TimelineEnvironment::State {
         std::array<NativeHooks, 3> hooks;
         std::mutex install;
         std::shared_ptr<State> current;
-        bool installed = false;
+        bool bound = false;
     };
     static Router& Route() {
         static auto* r = new Router;
@@ -142,7 +142,7 @@ struct TimelineEnvironment::State {
     }
     static bool ShouldBlock(void* object, const void* playable, TimelineEnvironmentKind kind, bool start) noexcept {
         const auto s = std::atomic_load(&Route().current);
-        if (!s || s->thread.load() != GetCurrentThreadId())
+        if (!s || s->thread.load() != GetCurrentThreadId() || !Route().hooks[static_cast<std::size_t>(kind)].Ready())
             return false;
         try {
             return s->Block(object, playable, kind, start);
@@ -185,14 +185,12 @@ TimelineEnvironment::TimelineEnvironment(MethodResolver& m, ObjectMetadata& d, R
     std::lock_guard<std::mutex> lock(r.install);
     if (std::atomic_load(&r.current))
         throw std::logic_error("Timeline environment already owned");
-    if (std::any_of(r.hooks.begin(), r.hooks.end(), [](const auto& hooks) { return hooks.Pending(); }) && !r.installed)
-        throw std::logic_error("Timeline environment installation incomplete");
     // Validate the graph ABI/bindings once before installing any callbacks.
     TimelineGraphAccess schema(m, d, refs, fields);
     schema.Close();
     auto state =
         std::make_shared<State>(m, d, refs, std::move(fields), std::move(source), std::move(allow), std::move(trace));
-    if (!r.installed) {
+    if (!r.bound) {
         const auto entries =
             std::array<void*, 9>{reinterpret_cast<void*>(&TimelineBehaviourEntry<&State::Behaviour<0>>),
                                  reinterpret_cast<void*>(&TimelineProcessEntry<&State::Process<1>>),
@@ -204,8 +202,8 @@ TimelineEnvironment::TimelineEnvironment(MethodResolver& m, ObjectMetadata& d, R
                                  reinterpret_cast<void*>(&TimelineProcessEntry<&State::Process<7>>),
                                  reinterpret_cast<void*>(&TimelineGraphEntry<&State::Graph<8>>)};
         for (std::size_t group = 0; group < 3; ++group) {
-            if (r.hooks[group].Pending()) {
-                r.installed = true;
+            if (r.hooks[group].HasEntries()) {
+                r.bound = true;
                 continue;
             }
             try {
@@ -214,15 +212,15 @@ TimelineEnvironment::TimelineEnvironment(MethodResolver& m, ObjectMetadata& d, R
                                                : TimelineEnvironmentKind::AdjustLevel;
                 const auto methods = ResolveTimelineEnvironmentEntries(m, kind);
                 const auto i = group * 3;
-                r.hooks[group].Install({{"environment begin", methods[0].code, entries[i]},
+                r.hooks[group].Bind({{"environment begin", methods[0].code, entries[i]},
                                         {"environment process", methods[1].code, entries[i + 1]},
                                         {"environment end", methods[2].code, entries[i + 2]}});
-                r.installed = true;
+                r.bound = true;
             } catch (const std::exception& e) {
                 state->Log("binding group " + std::to_string(group) + ": " + e.what());
             }
         }
-        if (!r.installed)
+        if (!r.bound)
             throw std::runtime_error("no timeline environment contract could be bound");
     }
     holder_ = new Holder{state};
@@ -245,6 +243,8 @@ void TimelineEnvironment::ActivateOnCurrentThread() {
         return;
     DWORD empty = 0;
     const auto thread = GetCurrentThreadId();
+    if (holder_->state->thread.load() == GetCurrentThreadId()) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) holder_->state->Log(error);
     if (!holder_->state->thread.compare_exchange_strong(empty, thread) && empty != thread)
         throw std::logic_error("Timeline environment cannot migrate threads");
 }

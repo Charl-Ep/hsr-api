@@ -1,8 +1,8 @@
 #pragma once
-#include "../entity/EntityLifecycle.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
 #include <hksr/math/SpatialTypes.hpp>
-#include "../managed/ManagedArrays.hpp"
-#include "../metadata/RuntimeMetadata.hpp"
+#include <hksr/managed/ManagedArrays.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -38,7 +38,7 @@ struct ActorVisualConfigurationBinding {
     // Verify ownership/world and the exact current model identity.
     // No final model-load, changing-state or Art-ready prerequisite.
     std::function<bool()> current;
-    void* event_consumer = nullptr; // exact current HHECHLOIEJO of this model
+    void* event_consumer = nullptr; // exact current event consumer of this model
     bool has_event_component = false;
     // Validate only the component used by an operation. A successful null
     // component is distinct from an unavailable lookup, which must throw.
@@ -74,7 +74,7 @@ class ActorVisualConfiguration {
     // event reset. Does not apply the requested configuration.
     HKSR_API bool Current(const ActorVisualConfigurationInput&) const;
     HKSR_API ActorVisualConfigurationResult Apply(const ActorVisualConfigurationInput&);
-    // false: this character has no supported PEPN emotion component. The
+    // false: this character has no supported native emotion component. The
     // task's separate Mono-component fallback is not implemented by this API.
     HKSR_API bool EnableEmotion(bool enabled, float transit_out, float transit_in);
     HKSR_API bool Close();

@@ -1,5 +1,5 @@
 #pragma once
-#include "EntityLifecycle.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
 
 namespace hksr::api {
 // A client ownership scope. Copies share the same scope; default construction

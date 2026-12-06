@@ -1,4 +1,5 @@
 #include "../../../adapters/presentation/EffectInputBindings.hpp"
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include <hksr/presentation/effects/EffectInputs.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <hksr/native/MetadataReader.hpp>
@@ -48,8 +49,7 @@ struct EffectInputs::State {
             return found->second;
         auto* type = Keep(detail::ResolveEffectInputOwnerType(objects, key));
         auto* text = Keep(objects.NewStringUtf8(name));
-        const auto find = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                          {"System.String", "System.Reflection.BindingFlags"});
+        const auto find = hksr::api::detail::ResolveReflectionFieldLookup(methods);
         ObjectResult found;
         found.call = native::Call(find, &found.object, type, text, is_static ? 56 : 52);
         auto* field = Keep(found);

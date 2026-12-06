@@ -2,7 +2,7 @@
 #include <hksr/entity/EntityCreationSession.hpp>
 #include <hksr/metadata/MetadataResolver.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <Windows.h>
 #include <iostream>
 #include <map>
@@ -213,7 +213,7 @@ void TestNpcCreationSessions() {
     WorldFrame frame;
     frame.world = world;
     frame.disposing = {false, {true, 0}};
-    InstallEntityLifecycleHooks(resolver);
+    BindEntityLifecycleHooks(resolver);
     {
         EntityAccess access(methods);
         Check(access.Component(E(), &type_data).object == &type_data);

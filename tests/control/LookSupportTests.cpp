@@ -234,9 +234,16 @@ void TestLookSupport() {
     Reset();
     {
         private_look = {&look};
-        api::LookSupport support(refs, lifetime);
+        api::LookSupport support({refs.retain, refs.get, refs.free, {}, {}}, {});
         support.Prepare(services, &art, "npc.prefab");
         Check(support.Status().existing && add == 0 && acquire == 0 && support.Close().complete && destroy == 0);
+    }
+    Reset();
+    {
+        api::LookSupport support(refs, {});
+        support.Prepare(services, &art, "npc.prefab");
+        Check(!support.Status().prepared && !support.Status().add_attempted && add == 0 &&
+              acquire == 1 && support.Close().complete && release == 1 && handles.empty());
     }
     Reset();
     {

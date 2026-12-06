@@ -1,5 +1,5 @@
 #pragma once
-#include "EffectSubmissions.hpp"
+#include <hksr/presentation/effects/EffectSubmissions.hpp>
 #include <hksr/unity/ComponentConfig.hpp>
 
 namespace hksr::api {

@@ -6,6 +6,7 @@
 
 namespace hksr::api {
 struct ModelVisibilityLease::State {
+    MethodResolver& methods;
     ManagedObjects& objects;
     ManagedArrays arrays;
     ManagedRoots roots;
@@ -14,9 +15,10 @@ struct ModelVisibilityLease::State {
     EntityToken owner;
     void* model = nullptr;
     void* empty = nullptr;
-    bool alternate = false, closing = false;
+    bool ignore_inherited_weapon_hiding = false, closing = false;
     std::string error;
-    State(ManagedObjects& o, ReferenceMethods r, ManagedArrays a) : objects(o), arrays(std::move(a)), roots(r) {}
+    State(MethodResolver& m, ManagedObjects& o, ReferenceMethods r, ManagedArrays a)
+        : methods(m), objects(o), arrays(std::move(a)), roots(r) {}
     void* Keep(ObjectResult result) {
         if (!result.call.returned || !result.object)
             throw std::runtime_error("weapon visibility input unavailable");
@@ -26,27 +28,22 @@ struct ModelVisibilityLease::State {
             throw std::runtime_error("weapon visibility input retention failed");
         return result.object;
     }
+    void BindPolicy() {
+        policy = std::make_unique<ActorInputPolicy>(
+            ActorInputKind::WeaponVisibility, detail::ResolveModelWeaponVisibility(methods),
+            [this](void* receiver, void*) -> std::optional<void*> {
+                if (closing || !ignore_inherited_weapon_hiding || receiver != model || !empty || !owner.entity)
+                    return {};
+                if (TrackedEntities().IsDisposed(owner) ||
+                    TrackedEntities().Current(owner.entity).generation != owner.generation)
+                    return {};
+                return empty;
+            });
+    }
 };
 ModelVisibilityLease::ModelVisibilityLease(MethodResolver& methods, ManagedObjects& objects, ReferenceMethods refs,
                                            ManagedArrays arrays)
-    : state_(new State(objects, refs, std::move(arrays))) {
-    try {
-        state_->policy = std::make_unique<ActorInputPolicy>(
-            ActorInputKind::WeaponVisibility, detail::ResolveModelWeaponVisibility(methods),
-            [this](void* receiver, void*) -> std::optional<void*> {
-                const auto& s = *state_;
-                if (s.closing || !s.alternate || receiver != s.model || !s.empty || !s.owner.entity)
-                    return {};
-                if (TrackedEntities().IsDisposed(s.owner) ||
-                    TrackedEntities().Current(s.owner.entity).generation != s.owner.generation)
-                    return {};
-                return s.empty;
-            });
-    } catch (...) {
-        delete state_;
-        throw;
-    }
-}
+    : state_(new State(methods, objects, refs, std::move(arrays))) {}
 ModelVisibilityLease::~ModelVisibilityLease() {
     if (state_->policy)
         state_->policy->Stop();
@@ -55,21 +52,27 @@ ModelVisibilityLease::~ModelVisibilityLease() {
 const std::string& ModelVisibilityLease::Error() const {
     return state_->error;
 }
-bool ModelVisibilityLease::Select(EntityToken owner, void* model, bool alternate) {
+bool ModelVisibilityLease::Select(EntityToken owner, void* model, bool ignore_inherited_weapon_hiding) {
     auto& s = *state_;
     if (s.closing)
         return false;
+    s.error.clear();
     try {
         if (!owner.entity || !model)
             throw std::invalid_argument("weapon visibility requires an owned model");
-        if (alternate && !s.empty) {
-            auto* type = s.Keep(s.objects.ManagedType("System", "String"));
-            s.empty = s.Keep(s.arrays.Create(type, 0));
+        if (ignore_inherited_weapon_hiding) {
+            if (!s.policy)
+                s.BindPolicy();
+            if (!s.empty) {
+                auto* type = s.Keep(s.objects.ManagedType("System", "String"));
+                s.empty = s.Keep(s.arrays.Create(type, 0));
+            }
         }
         s.owner = owner;
         s.model = model;
-        s.alternate = alternate;
-        s.policy->ActivateOnCurrentThread();
+        s.ignore_inherited_weapon_hiding = ignore_inherited_weapon_hiding;
+        if (s.policy && ignore_inherited_weapon_hiding)
+            s.policy->ActivateOnCurrentThread();
         return true;
     } catch (const std::exception& e) {
         s.error = e.what();
@@ -79,8 +82,9 @@ bool ModelVisibilityLease::Select(EntityToken owner, void* model, bool alternate
 bool ModelVisibilityLease::Close() {
     auto& s = *state_;
     s.closing = true;
-    s.alternate = false;
-    s.policy->Stop();
+    s.ignore_inherited_weapon_hiding = false;
+    if (s.policy)
+        s.policy->Stop();
     bool complete = true;
     for (auto id : s.handles)
         complete = s.roots.Release(id).complete && complete;

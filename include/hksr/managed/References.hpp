@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstdint>
 
 namespace hksr::api {

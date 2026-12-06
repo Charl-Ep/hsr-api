@@ -1,7 +1,7 @@
 #pragma once
-#include "../world/WorldPlacement.hpp"
-#include "../entity/EntityLifecycle.hpp"
-#include "../managed/ManagedObjects.hpp"
+#include <hksr/world/WorldPlacement.hpp>
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/managed/ManagedObjects.hpp>
 #include <optional>
 #include <memory>
 #include <string>
@@ -12,6 +12,7 @@ class SceneObjects;
 class VisualObjects;
 struct ActorControlBindings;
 enum class GazeMode { Automatic, Disabled, Entity, Point };
+enum class AutoGazeSource : std::int32_t { Trigger = 1, Dialog = 3 };
 struct GazeRequest {
     GazeMode mode = GazeMode::Automatic;
     Position3 point;
@@ -63,7 +64,15 @@ class HKSR_API ActorControlSession {
     // original movement mode and permits grounding, subject to official state
     // eligibility. Omission preserves policy; Close restores all original flags.
     ControlReceipt Place(Position3, Rotation4, bool relative, std::optional<bool> snap_to_ground = {});
+    // Facing-only update: never enters placement_pending or triggers
+    // post-placement secondary-motion resets.
+    void SetFacing(Rotation4 rotation);
     ControlReceipt Look(GazeRequest);
+    // Registers or withdraws a single automatic gaze candidate on this actor's own
+    // native LookAt selector (never mutates the target entity). Passing nullptr clears
+    // the candidate previously offered by this session. Applied on Service() and
+    // symmetrically removed on !ready or Close().
+    void OfferAutoGaze(GameEntity* target, AutoGazeSource source = AutoGazeSource::Trigger);
     void Service(const WorldFrame&, ActorControlServices, GameEntity* target, bool presentation_ready);
     void Cancel();
     // Waiting means the official fade is still advancing, not a failed call.

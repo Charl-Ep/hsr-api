@@ -1,5 +1,5 @@
 #pragma once
-#include "../Export.hpp"
+#include <hksr/Export.hpp>
 
 namespace hksr::api {
 struct Position3 {

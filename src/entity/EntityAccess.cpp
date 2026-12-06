@@ -2,6 +2,10 @@
 #include <hksr/native/Invocation.hpp>
 
 namespace hksr::api {
+namespace detail {
+EntityKind ClassifyEntityKind(int raw);
+EntityAliveState ClassifyEntityAliveState(int raw);
+} // namespace detail
 EntityAccess::EntityAccess(EntityAccessMethods methods)
     : methods_(std::make_shared<const EntityAccessMethods>(std::move(methods))) {}
 EntityAccess::~EntityAccess() = default;
@@ -27,8 +31,20 @@ Observed<GameEntity*> EntityAccess::Lookup(EntityManager* manager, std::uint32_t
 Observed<int> EntityAccess::Type(GameEntity* entity) const {
     return entity ? ReadValue<int>(methods_->entity_type, entity) : Observed<int>{};
 }
+Observed<EntityKind> EntityAccess::Kind(GameEntity* entity) const {
+    const auto raw = Type(entity);
+    if (!raw.read.returned)
+        return {EntityKind::Unknown, raw.read};
+    return {detail::ClassifyEntityKind(raw.value), raw.read};
+}
 Observed<int> EntityAccess::AliveState(GameEntity* entity) const {
     return entity ? ReadValue<int>(methods_->alive_state, entity) : Observed<int>{};
+}
+Observed<EntityAliveState> EntityAccess::Alive(GameEntity* entity) const {
+    const auto raw = AliveState(entity);
+    if (!raw.read.returned)
+        return {EntityAliveState::Unknown, raw.read};
+    return {detail::ClassifyEntityAliveState(raw.value), raw.read};
 }
 ObjectResult EntityAccess::Component(GameEntity* entity, void* type) const {
     ObjectResult result;

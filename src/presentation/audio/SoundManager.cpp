@@ -1,4 +1,5 @@
 #include "../../../adapters/presentation/SoundManagerBindings.hpp"
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include "SoundManager.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <stdexcept>
@@ -31,8 +32,7 @@ ObjectResult SoundManager::Manager() {
     if (!field_) {
         auto* type = Keep(ResolveAudioGlobalType(metadata_));
         auto* name = Keep(NewAudioManagerFieldName(metadata_));
-        const auto find = metadata_.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                            {"System.String", "System.Reflection.BindingFlags"});
+        const auto find = hksr::api::detail::ResolveReflectionFieldLookup(metadata_);
         ObjectResult found;
         found.call = native::Call(find, &found.object, type, name, 56);
         auto* field = Keep(found);

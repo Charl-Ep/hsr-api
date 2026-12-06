@@ -1,8 +1,8 @@
 #pragma once
 #include <memory>
-#include "WorldFrames.hpp"
+#include <hksr/world/WorldFrames.hpp>
 #include <hksr/math/SpatialTypes.hpp>
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 struct GameEntity;

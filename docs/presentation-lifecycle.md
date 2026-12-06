@@ -4,7 +4,7 @@ Engine operations and cleanup run on the owning official frame unless marked as 
 
 ## Context
 
-Call `PresentationContext::Create(metadata, capabilities, policy, trace)` from `RuntimeClient::Prepare`. Keep the metadata/object providers and callback targets alive through all derived operations.
+Call `PresentationContext::Create(metadata, policy, trace)` from `RuntimeClient::Prepare`. Keep the metadata/object providers and callback targets alive through all derived operations.
 
 `PrepareSkin` returns shared resource preparation. `MapResource` returns the selected path or null for an officially suppressed resource; mapping failures throw. `Entities(skin)` and `Partners(skin)` bind it during actor creation. The context's animation policy applies private resource edits to those actors. Consumers select the prepared event-file lists and models; existing action/configuration identities remain separate.
 
@@ -15,7 +15,8 @@ Retire all bound actors before closing the context. Keep shared skins open while
 | `Resources()` | Borrowed mesh, material, hierarchy and configuration call services |
 | `Models()` | Shared model/renderer/Art provider with independent resource-owner factories |
 | `Npcs()`, `NpcInputs()`, `NpcEvents()` | Creation, private input and event-supplement factories |
-| `Entities()`, `EntityEvents()` | Map-NPC or independent story-actor creation and event supplements |
+| `Entities()`, `EntityEvents()` | Map-NPC, story, or independent visual/exploration actor creation and event supplements |
+| `CreateExpressionProfile()` | Independent expression graph and pose-playback owner |
 | `ReadSkins()`, `PrepareSkin(id)` | Skin catalog and shared official resource preparation |
 | `Entities(skin)`, `Partners(skin)` | Bind skin resources to exact actor birth generations |
 | `Partners()` | Auxiliary-actor creation factory for an owned summoner |
@@ -24,19 +25,25 @@ Retire all bound actors before closing the context. Keep shared skins open while
 | `CreateActorTiming(entity, world)` | Actor clocks, official layer blending and animation lock speed |
 | `CreateActorBgmSync(entity, world)` | Owned model synchronization with the shared official BGM |
 | `CreateActorModelPresentation(entity, world)` | Model-bound face-material transitions, scale factors and plain scale following |
+| `CreateActorVisualConfiguration(entity, world)` | Model-bound visual overrides, event-file rebinding and emotion enablement |
+| `CreateActorModelChange(entity, world, path)` | One-shot owned model replacement |
 | `CreateModelScaleProgram()` | Composite model-scale operations on explicit owned targets |
 | `CreateActorRendering(entity, world)` | Model-bound renderer masks, outlines and visibility keys |
+| `CreateAttachmentVisibility`, `CreateAttachmentScale` | Scoped named-attachment visibility and scale overrides |
 | `Baselines()`, `ModelTransitions()` | Model capture and transition factories |
-| `Controls()`, `Player()` | Control-session factory and current-player resolver |
+| `Controls()`, `FaceEntity()`, `Player()` | Control-session factory, model-centered turn and current-player resolver |
+| `AcquireMovementHost`, `StartMovement`, `StartPosition` | Exclusive animation-driven movement and positioning |
+| `CreateProjectiles`, `CaptureProjectileTarget` | Private projectile emission and target capture |
 | `EffectServices()`, `Outfits()` | Optional effect and outfit services |
 | `CreateEffectEntityFollow()` | Request-scoped entity-follow plugin adapter |
 | `CreateEffectLayouts()` | Layout operations on existing owned effect receipts |
-| `StartSound(entity, world, event)` | Audio request bound to this client's current model Art |
+| `CreateTimeline(entity, world)` | Common Timeline playback owner |
+| `StartSound`, `SetActorAudio`, `ReadVoiceEvent` | Actor-scoped sound submission, speed routing and voice lookup |
 | `CreateEffectObserver(before, after)` | Observer for official effect submissions from this client's entities |
 | `CreateEventConstructionObserver(before, tasks, after)` | Final animation-event inputs and task-list construction for this client's entities |
 | `CreateSequenceObserver(observe)` | Execution scopes for explicitly tracked event sequences |
 | `CreateRoots()` | Independent GC-root collection |
-| `ReadMap()`, `ReadPlayerPlacement()` | Frame-local observations |
+| `ReadMap`, `ReadPlayerPlacement`, `ReadEntityPlacement`, `ReadLogicalPosition`, `ReadMovementGeometry` | Frame-local map, placement and movement-geometry observations |
 | `ReadAnimator()`, `NpcMotionComponent()` | Current borrowed model/controller or FreeStyle component |
 | `ReadEventReceiver(entity, world)` | Current event consumer, or null when unavailable |
 | `CreateCatalog()`, `CreateMouseMode()` | Catalog reader and mouse-mode lease |
@@ -45,7 +52,7 @@ Retire all bound actors before closing the context. Keep shared skins open while
 
 Keep resource providers alive while their references are in use. Factories retain native context state beyond the wrapper's lifetime; each resource owner has an independent lifetime. Retain borrowed game objects explicitly.
 
-Activate the context on the official frame before creating owned entities. `CreateAnimationPolicy` restricts camera noise and external head-look targets, and excludes the qualified shared input-lock and world-time tasks from owned animation events. Global intensity tasks follow `allow_timeline_environment`. Official entities keep their original inputs. Optional services may be unavailable independently.
+Activate the context on the official frame before creating owned entities. The caller chooses camera noise, external head-look, shared input locking and world-time behavior in `AnimationTaskPolicy`. Global intensity tasks follow `allow_timeline_environment`. The default policies preserve game behavior. Optional services may be unavailable independently.
 
 Task ancestry is resolved across namespaces. Readable branches receive policy edits. Unreadable branches retain their original references and report `uninspected`; copy or write failure also preserves the original inputs. Treat these diagnostics as incomplete isolation.
 
@@ -88,9 +95,12 @@ Service the supplement before NPC retirement. The NPC session must outlive it. `
 
 ## Independent actors
 
-`context.Entities()()` creates a single-use `EntityCreationSession`. Pass `StoryCreateInput` with the current world and manager, a unique name, a model prefab path and its adventure configuration path. The session retains its inputs and owns only entities reported by its creation scope. `Remove` and `Service` use the same disposal lifecycle as map NPCs.
+`context.Entities()()` creates a single-use `EntityCreationSession`. It supports two independent creation inputs:
 
-Story creation uses official asynchronous model loading. Factory return establishes entity ownership; `Service` observes model readiness and retirement. Keep the session alive through both, including removal requested during loading.
+- `StoryCreateInput`: world, manager, unique name, model prefab path and adventure configuration path. Uses official asynchronous model loading; `Service` observes model readiness and retirement.
+- `VisualActorCreateInput`: attaches a pre-prepared private Art hierarchy directly to a client-only entity. Supplying `ExplorationCarrierConfig` (`ExplorationArchetype`, optional shoes type, foot scale and body collider) builds an exploration carrier with official movement controller, NavMesh/grounding and animation events; leaving `exploration_carrier` unset creates a direct visual entity without exploration movement components. Optional carrier subsystems (audio emitter, deformation caster, footstep hooks) fail independently and report via `report_optional_error`.
+
+`Remove` and `Service` use the same disposal lifecycle as map NPCs. Keep the session alive through loading and retirement.
 
 `context.EntityEvents()(session, world)` supplements the loaded model's events. Story actors use the performance-event list as their factory baseline. Keep the supplement alive and service it before retiring the entity.
 
@@ -146,15 +156,21 @@ Runtime-bound profile requests submit alternate models asynchronously. They wait
 
 Call `Close` before entity retirement to detach overrides; call it again after retirement to release retained event inputs. Reentrant close waits for the active call to unwind. Uncertain reference decrements are not repeated.
 
-## Placement and gaze
+## Placement, navigation and gaze
 
 `ActorControlSession::Place` queues absolute poses or relative world-space offsets. Relative rotations multiply on the left. The write occurs after that actor's official movement flush. `PlannedPlacement` combines observed and pending poses without a game call.
 
-`Look` selects automatic behavior, disabled behavior, an entity head or a world point. Targets must belong to the same world. World-point targets use a private reusable Unity object; pose solving stays with the official LookAt component.
+`Look` selects automatic behavior, disabled behavior, an entity head or a world point. Targets must belong to the same world. World-point targets use a private reusable Unity object; pose solving stays with the official LookAt component. `OfferAutoGaze` lets a caller submit a per-frame proximity-gaze candidate (such as the local player) without overriding an explicit manual target or disabled gaze mode.
 
 Before replacing a model, call `Suspend` and service with `presentation_ready=false`. `Waiting` means official gaze fade-out is active; `Returned` permits model replacement. `Cancel` stops new work. `Close` restores policy, releases the point after native destruction and drains roots.
 
 When a carrier has no adventure MonoAvatar, the session can use an existing LookAtIK matching the model's Head attachment. Manual gaze temporarily enables a disabled matching Behaviour. Restoration waits for fade-out before restoring its original enabled state.
+
+`ExplorationNavigationSession::Bind(metadata)` binds an engine-thread factory for unified exploration navigation (`EnsureReady`, `MoveTo`, `UpdateGait`, `Stop`, `SetSpeedRatio`, `TurnInPlace`, `SampleNavMesh`, `ReadTargetPose`, `PollTelemetry`, `Close`) on any owned entity carrying the exploration movement controller (map NPCs, story actors and exploration carriers). World-space teleportation/repositioning stays on `ActorControlSession::Place`.
+
+## Expression profiles
+
+`context.CreateExpressionProfile()` constructs a single-use `ActorExpressionProfile` owner. `Prepare` loads the expression graph configuration—either from a local bundle when `ExternalExpressionGraph::bundle_file` is set, or directly from installed game assets via `AssetLeases` when omitted—together with official talk records or package-defined pose weights. `AssembleForArt` attaches an independent expression graph onto an inactive private Art (disabling any inherited graph on the same face Animator); `Bind` binds the live model epoch; `Set` and `Reset` drive pose playback. Service `Retired()` and `Close()` on the owner frame until cleanup completes.
 
 ## Model resources
 

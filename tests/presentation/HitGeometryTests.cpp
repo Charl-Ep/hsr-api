@@ -1,7 +1,7 @@
 #include <hksr/presentation/hits/HitGeometry.hpp>
 #include <hksr/model/ModelAccess.hpp>
 #include <hksr/metadata/MetadataResolver.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
 #include <hksr/animation/ActorAnimationSession.hpp>
 #include <hksr/animation/AnimationResources.hpp>

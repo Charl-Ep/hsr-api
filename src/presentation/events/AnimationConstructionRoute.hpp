@@ -25,6 +25,7 @@ class AnimationConstructionSubscription {
   public:
     AnimationConstructionSubscription(MethodResolver&, bool projection, AnimationConstructionParticipant);
     ~AnimationConstructionSubscription();
+    void RequireReady();
     void Stop() noexcept;
 
   private:

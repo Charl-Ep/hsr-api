@@ -167,7 +167,7 @@ void ModelTransition::Service(const WorldFrame& frame, ManagedObjects& objects, 
             auto* model = s.CurrentModel(objects, serial, consumer);
             if (interrupted())
                 return;
-            s.request->Submit(frame, model, s.plan.destination);
+            s.request->Submit(frame, model, s.plan.destination, s.plan.ignore_inherited_weapon_hiding);
             if (interrupted())
                 return;
             if (s.request->Status().phase != ModelRequestPhase::AwaitingModel) {

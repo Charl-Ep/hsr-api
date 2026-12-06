@@ -1,18 +1,16 @@
 #pragma once
-#include "ArtAdmission.hpp"
+#include <hksr/model/ArtAdmission.hpp>
 #include <hksr/model/ModelAccess.hpp>
-#include "../entity/EntityAccess.hpp"
-#include "../unity/RendererAccess.hpp"
-#include "../unity/OwnedUnityObjects.hpp"
+#include <hksr/entity/EntityAccess.hpp>
+#include <functional>
+#include <hksr/model/MaterialConsumerDrain.hpp>
 
 namespace hksr::api {
 // Explicit low-level composition for custom providers and tests.
 struct ModelServiceBindings {
-    ReferenceMethods references;
-    UnityLifetimeMethods lifetime;
-    RendererMethods renderers;
     EntityAccessMethods entities;
     ModelAccess models{ModelAccessMethods{}};
     ArtAdmission admission{ArtAdmissionMethods{}};
+    std::function<std::unique_ptr<MaterialConsumerDrain>()> material_consumers;
 };
 }

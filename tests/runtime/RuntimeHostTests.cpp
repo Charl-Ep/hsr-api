@@ -1,5 +1,4 @@
 #include <hksr/runtime/RuntimeHost.hpp>
-#include "../../src/runtime/RuntimeStartup.hpp"
 #include "../../adapters/runtime/RuntimeDomain.hpp"
 #include "../../src/runtime/RuntimeInitialization.hpp"
 #include <Windows.h>
@@ -7,50 +6,17 @@
 #include <stdexcept>
 #include <vector>
 #include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <chrono>
 
 namespace {
 void Check(bool ok) {
     if (!ok)
         throw std::runtime_error("runtime host test failed");
 }
-struct Startup {
-    std::vector<std::string> calls;
-    std::string failure;
-    bool prepared = false, installed = false;
-    void Step(const char* text) {
-        calls.emplace_back(text);
-        if (failure == text)
-            throw std::runtime_error(text);
-    }
-    void Enter() {
-        Step("enter");
-    }
-    void OpenMetadata() {
-        Step("metadata");
-    }
-    void InstallObservers() {
-        Step("observers");
-    }
-    void PrepareClient() {
-        Step("prepare");
-    }
-    void InstallFrames() {
-        Step("frames");
-    }
-    void Leave() {
-        Step("leave");
-    }
-    void Error(const char*) noexcept {
-        calls.emplace_back("error");
-    }
-    void Finish(bool p, bool i) noexcept {
-        prepared = p;
-        installed = i;
-        calls.emplace_back("finish");
-    }
-};
 struct Client : hksr::api::RuntimeClient {
-    void Prepare(hksr::api::RuntimeMetadata&, hksr::api::RuntimeCapabilities) override {
+    void Prepare(hksr::api::RuntimeMetadata&) override {
         Check(false);
     }
     bool Frame(const hksr::api::WorldFrame&, bool) override {
@@ -114,26 +80,6 @@ void TestRuntimeHost() {
         unsupported_thread = true;
     }
     Check(unsupported_thread);
-    using hksr::api::detail::RunRuntimeStartup;
-    Startup normal;
-    RunRuntimeStartup(normal);
-    Check(normal.calls ==
-          std::vector<std::string>{"enter", "metadata", "observers", "prepare", "frames", "leave", "finish"});
-    Check(normal.prepared && normal.installed);
-    const std::vector<std::string> startup_steps{"enter", "metadata", "observers", "prepare", "frames"};
-    for (std::size_t i = 0; i < startup_steps.size(); ++i) {
-        Startup failed;
-        failed.failure = startup_steps[i];
-        RunRuntimeStartup(failed);
-        std::vector<std::string> expected(startup_steps.begin(), startup_steps.begin() + i + 1);
-        expected.insert(expected.end(), {"error", "leave", "finish"});
-        Check(failed.calls == expected && !failed.installed);
-        Check(failed.prepared == (i == startup_steps.size() - 1));
-    }
-    Startup detach;
-    detach.failure = "leave";
-    RunRuntimeStartup(detach);
-    Check(detach.installed && detach.calls[detach.calls.size() - 2] == "error");
     // Real DLL worker in this test process: no Unity/GameAssembly is loaded,
     // therefore metadata/consumer preparation must not run. Not a game test.
     using namespace hksr::api;
@@ -141,12 +87,58 @@ void TestRuntimeHost() {
     auto client = std::make_shared<Client>();
     std::weak_ptr<Client> life = client;
     const auto caller = GetCurrentThreadId();
+    struct Diagnostics {
+        std::mutex mutex;
+        std::vector<RuntimeDiagnostic> events;
+        std::condition_variable changed;
+        bool started = false, resume = false;
+    };
+    auto diagnostics = std::make_shared<Diagnostics>();
+    auto diagnostic_subscription = ObserveRuntimeDiagnostics([diagnostics](const auto& event) {
+        std::unique_lock<std::mutex> lock(diagnostics->mutex);
+        diagnostics->events.push_back(event);
+        if (event.operation == "runtime.startup" && event.phase == RuntimeDiagnosticPhase::Begin) {
+            diagnostics->started = true;
+            diagnostics->changed.notify_all();
+            diagnostics->changed.wait(lock, [&] { return diagnostics->resume; });
+        }
+    });
     auto subscription = RegisterRuntimeClient(client);
+    {
+        std::unique_lock<std::mutex> lock(diagnostics->mutex);
+        Check(diagnostics->changed.wait_for(lock, std::chrono::seconds(5), [&] { return diagnostics->started; }));
+    }
+    auto late_diagnostics = std::make_shared<Diagnostics>();
+    auto late_diagnostic_subscription = ObserveRuntimeDiagnostics([late_diagnostics](const auto& event) {
+        std::lock_guard<std::mutex> lock(late_diagnostics->mutex);
+        late_diagnostics->events.push_back(event);
+    });
+    {
+        std::lock_guard<std::mutex> lock(diagnostics->mutex);
+        diagnostics->resume = true;
+    }
+    diagnostics->changed.notify_all();
     client.reset();
     const auto deadline = GetTickCount64() + 5000;
     while (!ReadRuntimeHostStatus().worker_finished && GetTickCount64() < deadline)
         Sleep(1);
     const auto state = ReadRuntimeHostStatus();
+    {
+        std::lock_guard<std::mutex> lock(diagnostics->mutex);
+        bool began = false, failed = false, completed = false;
+        for (const auto& event : diagnostics->events) {
+            began |= event.operation == "runtime.thread.enter" && event.phase == RuntimeDiagnosticPhase::Begin;
+            failed |= event.operation == "runtime.thread.enter" && event.phase == RuntimeDiagnosticPhase::Failed;
+            completed |= event.operation == "runtime.startup" && event.phase == RuntimeDiagnosticPhase::End;
+        }
+        Check(began && failed && completed);
+    }
+    {
+        std::lock_guard<std::mutex> lock(late_diagnostics->mutex);
+        Check(!late_diagnostics->events.empty());
+        Check(late_diagnostics->events.back().operation == "runtime.startup" &&
+              late_diagnostics->events.back().phase == RuntimeDiagnosticPhase::End);
+    }
     Check(state.worker_finished && state.worker_thread != caller && state.resident);
     Check(state.phase == RuntimeHostPhase::Failed && !state.world_hook && !state.startup_errors.empty() &&
           life.expired());

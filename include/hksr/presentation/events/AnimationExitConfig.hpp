@@ -1,5 +1,5 @@
 #pragma once
-#include "../../animation/OfficialCatalog.hpp"
+#include <hksr/animation/OfficialCatalog.hpp>
 
 namespace hksr::api {
 // Builds a private, one-state animation group using ORIGINAL RemoveEffect

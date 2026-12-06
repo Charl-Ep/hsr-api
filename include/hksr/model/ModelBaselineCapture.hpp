@@ -1,5 +1,5 @@
 #pragma once
-#include "ModelProfileRequest.hpp"
+#include <hksr/model/ModelProfileRequest.hpp>
 
 namespace hksr::api {
 enum class BaselineCapturePhase { Waiting, Ready, Transferred, Failed, Cancelled, OwnerEnded };

@@ -1,5 +1,6 @@
 #include "../../src/metadata/MetadataConnection.hpp"
 #include <hksr/native/LoadedModule.hpp>
+#include "runtime/DiagnosticTrace.hpp"
 #include "LoadedGameModules.hpp"
 #include <hksr/runtime/RuntimeThread.hpp>
 #include "RuntimeDomain.hpp"
@@ -96,11 +97,9 @@ bool BindTable(void** table, const Module& game, MetadataFunctions* result, Obje
         else
             *slot.output = entry;
     }
-    // Only enumeration operations are prerequisites of the type inventory.
-    // Missing field access must not suppress unrelated method resolution.
-    return result->domain_get && result->domain_get_assemblies && result->assembly_get_image &&
-           result->image_class_count && result->image_get_class && result->class_get_name &&
-           result->class_get_namespace;
+    // Only domain/image access is needed to construct the provider. Inventory,
+    // names, fields and methods are independent operations, qualified on use.
+    return result->domain_get && result->domain_get_assemblies && result->assembly_get_image;
 }
 }
 namespace {
@@ -109,7 +108,7 @@ MetadataConnection Connect(const Module& game, const Module& unity) {
     ObjectFunctions objects{};
     std::vector<std::string> errors;
     if (!BindTable(UnityTable(unity), game, &functions, &objects, &errors)) {
-        std::string message = "Unity API table cannot enumerate the current domain.";
+        std::string message = "Unity API table cannot access the current domain/images.";
         for (const auto& error : errors)
             message += "\n" + error;
         throw std::runtime_error(message);
@@ -120,7 +119,17 @@ MetadataConnection Connect(const Module& game, const Module& unity) {
 }
 }
 MetadataConnection ConnectRuntimeMetadata() {
+    DiagnosticScope trace("adapter.metadata.connect");
     return Connect(GameModule(), UnityModule());
+}
+native::MetadataTypeLookup ConnectRuntimeTypeLookup() {
+    DiagnosticScope trace("adapter.metadata.named-lookup");
+    const auto game = GameModule();
+    auto** table = UnityTable(UnityModule());
+    void* entry = nullptr;
+    if (table && CopyMemoryChecked(&entry, table + 28, sizeof(entry)) && game.Executable(entry))
+        return {entry};
+    return {};
 }
 RuntimeThreadMethods ThreadConnection() {
     const auto game = GameModule();

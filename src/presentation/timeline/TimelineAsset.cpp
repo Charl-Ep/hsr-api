@@ -93,6 +93,7 @@ TimelineAssetInfo TimelineAssetReader::Inspect(const std::string& path) {
             const auto declared = s.metadata.ReadObjectType(track);
             TimelineTrackInfo row;
             row.type = declared.name_space + "." + declared.name;
+            row.kind = detail::ClassifyTimelineTrack(declared);
             if (!native::Call(s.muted, &row.muted, track).returned ||
                 !native::Call(s.marker_count, &row.markers, track).returned || row.markers < 0)
                 throw std::runtime_error("Timeline track flags/markers unread: " + row.type);

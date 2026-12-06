@@ -122,8 +122,9 @@ void TestAnimationConfigSchema() {
           sound.strings[0].field.name == "SoundName");
     extended.EnableStrings(false);
     Check(extended.Describe(nullptr, {"RPG.GameCore", "AttachmentTask", {}}).edges.empty());
-    const auto defaults = DisabledOwnedAnimationTasks({}, {});
-    const auto opted_in = DisabledOwnedAnimationTasks({true, true}, {true, true});
+    const auto defaults = DisabledOwnedAnimationTasks({false, true, false, false}, {false, false});
+    const auto opted_in = DisabledOwnedAnimationTasks({}, {});
+    const auto only_input_lock = DisabledOwnedAnimationTasks({true, false, false, true}, {});
     auto has = [](const auto& list, const char* type) {
         return std::find(list.begin(), list.end(), type) != list.end();
     };
@@ -131,7 +132,8 @@ void TestAnimationConfigSchema() {
           has(defaults, "RPG.GameCore.GlobalMainIntensityEffect"));
     Check(has(defaults, "RPG.GameCore.GlobalTimeSlow") && has(defaults, "RPG.GameCore.RemoveGlobalTimeSlow"));
     Check(has(defaults, "RPG.GameCore.VCameraNoiseChange") && !has(opted_in, "RPG.GameCore.VCameraNoiseChange"));
-    Check(!has(opted_in, "RPG.GameCore.GlobalMainIntensityEffect") && opted_in.size() == 3);
+    Check(opted_in.empty());
+    Check(only_input_lock == std::vector<std::string>{"RPG.Client.AdventureGameplayLockWithDelay"});
     std::cout << "Animation config schema passed: declared task paths, unnamed carriers, cycles, value boundaries and "
                  "per-domain cache. Synthetic declarations only.\n";
 }

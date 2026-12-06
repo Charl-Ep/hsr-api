@@ -1,6 +1,6 @@
 #pragma once
-#include "../../entity/EntityLifecycle.hpp"
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <functional>
 
 namespace hksr::api {

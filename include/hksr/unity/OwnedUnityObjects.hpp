@@ -1,5 +1,5 @@
 #pragma once
-#include "../managed/ManagedRoots.hpp"
+#include <hksr/managed/ManagedRoots.hpp>
 #include <vector>
 
 namespace hksr::api {

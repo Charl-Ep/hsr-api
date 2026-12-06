@@ -1,12 +1,14 @@
 #include <hksr/runtime/RuntimeHost.hpp>
-#include <hksr/entity/LifecycleHooks.hpp>
-#include <hksr/model/ModelRelease.hpp>
-#include <hksr/presentation/timeline/EventRecordLifetime.hpp>
 #include <hksr/runtime/RuntimeAvailability.hpp>
-#include "RuntimeStartup.hpp"
+#include "runtime/DiagnosticTrace.hpp"
+#include "RuntimeDiagnosticDispatch.hpp"
+#include "RuntimeExtensions.hpp"
 #include "RuntimeResident.hpp"
 #include "RuntimeClients.hpp"
 #include "../../adapters/world/WorldFrameBindings.hpp"
+#include "../../adapters/world/WorldFrameHookBridge.hpp"
+#include "../platform/NativeHooks.hpp"
+#include <optional>
 #include <Windows.h>
 #include <atomic>
 #include <mutex>
@@ -24,7 +26,8 @@ struct Host {
     std::shared_ptr<RuntimeMetadata> metadata;
     std::unique_ptr<RuntimeThread> attachment;
     WorldFrameMethods frames;
-    void Error(const char* error) noexcept {
+    std::optional<RuntimeThreadMethods> thread_methods;
+    void Error(const char *error) noexcept {
         try {
             std::lock_guard<std::mutex> lock(status_mutex);
             status.startup_errors.emplace_back(error);
@@ -32,51 +35,21 @@ struct Host {
         } // an allocation failure cannot escape the thread procedure
     }
     void Enter() {
+        native::DiagnosticScope trace("runtime.thread.enter");
         if (attachment && !attachment->Status().closed)
             throw std::runtime_error("previous worker attachment was not cleanly closed; not attaching again");
-        const auto availability = ObserveRuntimeAvailability();
-        if (availability.state != RuntimeAvailability::Available)
-            throw std::runtime_error("runtime initialization has not completed: " + availability.error);
-        attachment = std::make_unique<RuntimeThread>(ResolveRuntimeThreadMethods());
+        if (!thread_methods) {
+            const auto availability = ObserveRuntimeAvailability();
+            if (availability.state != RuntimeAvailability::Available)
+                throw std::runtime_error("runtime initialization has not completed: " + availability.error);
+            thread_methods = ResolveRuntimeThreadMethods();
+        }
+        attachment = std::make_unique<RuntimeThread>(*thread_methods);
         if (!attachment->Enter().ready)
             throw std::runtime_error(attachment->Status().error);
     }
-    void OpenMetadata() {
-        metadata = RuntimeMetadata::Open();
-    }
-    void InstallObservers() {
-        RuntimeCapabilities caps;
-        auto install = [this](auto operation, bool& available) {
-            try {
-                operation(*metadata);
-                available = true;
-            } catch (const std::exception& e) {
-                Error(e.what());
-            } catch (...) {
-                Error("unknown observer installation failure");
-            }
-        };
-        install(InstallEntityLifecycleHooks, caps.entity_lifecycle);
-        install(InstallModelReleaseHooks, caps.model_release);
-        install(InstallEventRecordLifetime, caps.event_record_lifetime);
-        std::lock_guard<std::mutex> lock(status_mutex);
-        status.capabilities = caps;
-    }
-    void PrepareClient() {
-        RuntimeCapabilities caps;
-        {
-            std::lock_guard<std::mutex> lock(status_mutex);
-            caps = status.capabilities;
-        }
-        clients.PreparePending([&](RuntimeClient& client) { client.Prepare(*metadata, caps); });
-        // Missing phase observation is reported independently, not allowed to
-        // prevent delivery of disposing worlds or cleanup of existing owners.
-        frames = detail::ResolveWorldFrameBindings(*metadata);
-        for (const auto& error : frames.binding_errors)
-            Error(error.c_str());
-    }
-    static void FailedFrame(const char* error, void* context) noexcept {
-        auto& self = *static_cast<Host*>(context);
+    static void FailedFrame(const char *error, void *context) noexcept {
+        auto &self = *static_cast<Host *>(context);
         try {
             std::lock_guard<std::mutex> lock(self.status_mutex);
             ++self.status.frame_failures;
@@ -84,8 +57,8 @@ struct Host {
         } catch (...) {
         }
     }
-    static void Deliver(const WorldFrame& frame, void* context) {
-        auto& self = *static_cast<Host*>(context);
+    static void Deliver(const WorldFrame &frame, void *context) {
+        auto &self = *static_cast<Host *>(context);
         // Never block an official update behind UI or another world callback.
         // This lock protects client lifetime, not the original engine update.
         std::unique_lock<std::mutex> delivery(self.delivery_mutex, std::try_to_lock);
@@ -94,7 +67,7 @@ struct Host {
             ++self.status.skipped_frames;
             return;
         }
-        detail::ServiceRetiredPresentations();
+        detail::RunFrameTailTasks();
         if (!self.enabled.load())
             return;
         {
@@ -109,14 +82,10 @@ struct Host {
             ++self.status.frames;
         }
         // One failed observer cannot suppress another client's cleanup.
-        self.clients.Deliver(frame, [&](const char* error) { FailedFrame(error, &self); });
-    }
-    void InstallFrames() {
-        InstallWorldFrameHook(frames, {Deliver, FailedFrame, this});
-        std::lock_guard<std::mutex> lock(status_mutex);
-        status.world_hook = true;
+        self.clients.Deliver(frame, [&](const char *error) { FailedFrame(error, &self); });
     }
     void Leave() {
+        native::DiagnosticScope trace("runtime.thread.leave");
         if (!attachment)
             return;
         const auto result = attachment->Leave();
@@ -127,71 +96,85 @@ struct Host {
         if (!result.closed)
             Error(result.error.c_str());
     }
-    void Finish(bool prepared, bool installed) noexcept {
-        // Prepare is prohibited from creating game objects; a cancelled or
-        // failed startup has no framework game ownership to drain.
-        {
-            std::lock_guard<std::mutex> lock(status_mutex);
-            status.startup_finished = true;
-            status.phase = installed && prepared ? RuntimeHostPhase::Running : RuntimeHostPhase::Failed;
-        }
-        // Publish failure before taking the final registration snapshot. New
-        // registrations must not slip behind the failed startup's drain.
-        if (!installed || !prepared)
-            clients.FailStartup("SDK host initialization failed; see host startup_errors");
-        if (installed && prepared)
-            enabled.store(true);
-    }
-    void PrepareLater() noexcept {
-        // SDK metadata caches are mutable. A late client's preparation is
-        // serialized with frames; the game callback uses try_lock and returns
-        // to the engine immediately, never waits for this worker.
-        std::lock_guard<std::mutex> delivery(delivery_mutex);
-        if (!clients.HasPending())
-            return;
+    void Initialize() noexcept {
+        native::DiagnosticSession diagnostics(detail::DispatchRuntimeDiagnostic);
+        native::DiagnosticScope startup("runtime.startup");
+        const bool initial = !status.startup_finished;
+        bool success = false;
         try {
             Enter();
-            RuntimeCapabilities caps;
+            if (!metadata) {
+                metadata = RuntimeMetadata::Open();
+                frames = detail::ResolveWorldFrameBindings(*metadata);
+                for (const auto &error : frames.binding_errors)
+                    Error(error.c_str());
+                BindWorldFrameHook(frames, {Deliver, FailedFrame, this});
+            }
+            clients.PreparePending([&](RuntimeClient &client) {
+                native::DiagnosticScope preparation("runtime.client.prepare");
+                client.Prepare(*metadata);
+            });
+            for (const auto &error : detail::NativeHooks::InstallBound())
+                Error(error.c_str());
             {
                 std::lock_guard<std::mutex> lock(status_mutex);
-                caps = status.capabilities;
+                status.world_hook = detail::WorldFrameBridgeReady();
+                if (!status.world_hook)
+                    throw std::runtime_error("world-frame hook unavailable");
             }
-            clients.PreparePending([&](RuntimeClient& client) { client.Prepare(*metadata, caps); });
-        } catch (const std::exception& e) {
-            Error(e.what());
-            clients.FailPending(e.what());
+            success = true;
+        } catch (const std::exception &error) {
+            Error(error.what());
         } catch (...) {
-            Error("late preparation failed");
-            clients.FailPending("late preparation failed");
+            Error("unknown SDK initialization failure");
         }
         try {
             Leave();
-        } catch (const std::exception& e) {
-            Error(e.what());
+        } catch (const std::exception &error) {
+            Error(error.what());
         } catch (...) {
-            Error("late worker detach failed");
+            Error("SDK worker detach failed");
         }
+        {
+            std::lock_guard<std::mutex> lock(status_mutex);
+            status.startup_finished = true;
+            if (initial)
+                status.phase = success ? RuntimeHostPhase::Running : RuntimeHostPhase::Failed;
+        }
+        if (success) {
+            clients.PublishPrepared();
+            enabled.store(true);
+        } else if (initial)
+            clients.FailStartup("SDK host initialization failed; see host startup_errors");
+        else
+            clients.FailPending("SDK client initialization failed; see host startup_errors");
+    }
+    void PrepareLater() noexcept {
+        std::lock_guard<std::mutex> delivery(delivery_mutex);
+        if (!clients.HasPending())
+            return;
+        Initialize();
     }
 };
 // Process lifetime is deliberate: no static-destructor game calls, joining a
 // dead world thread, freeing live trampolines, or DLL detach cleanup.
-std::mutex& StartMutex() {
-    static auto* value = new std::mutex;
+std::mutex &StartMutex() {
+    static auto *value = new std::mutex;
     return *value;
 }
-Host*& Instance() {
-    static Host* value = nullptr;
+Host *&Instance() {
+    static Host *value = nullptr;
     return value;
 }
-DWORD WINAPI Worker(void* data) {
-    auto& host = *static_cast<Host*>(data);
+DWORD WINAPI Worker(void *data) {
+    auto &host = *static_cast<Host *>(data);
     {
         std::lock_guard<std::mutex> lock(host.status_mutex);
         host.status.worker_thread = GetCurrentThreadId();
     }
     {
         std::lock_guard<std::mutex> delivery(host.delivery_mutex);
-        detail::RunRuntimeStartup(host);
+        host.Initialize();
     }
     // Idle worker holds no runtime attachment. No polling or game auto-start.
     if (host.enabled.load())
@@ -203,13 +186,13 @@ DWORD WINAPI Worker(void* data) {
     }
     return 0;
 }
-}
+} // namespace
 namespace {
 std::shared_ptr<detail::RuntimeClientRecord> Register(std::shared_ptr<RuntimeClient> client) {
     if (!client)
         throw std::invalid_argument("runtime host requires a client");
     std::lock_guard<std::mutex> lock(StartMutex());
-    if (auto* host = Instance()) {
+    if (auto *host = Instance()) {
         std::lock_guard<std::mutex> status(host->status_mutex);
         if (host->status.phase == RuntimeHostPhase::Failed)
             throw std::logic_error("runtime host initialization failed; not restarted");
@@ -227,7 +210,7 @@ std::shared_ptr<detail::RuntimeClientRecord> Register(std::shared_ptr<RuntimeCli
     host->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!host->wake)
         throw std::runtime_error("cannot create runtime registration event");
-    auto* raw = host.get();
+    auto *raw = host.get();
     const auto thread = CreateThread(nullptr, 0, Worker, raw, 0, nullptr);
     if (!thread) {
         CloseHandle(host->wake);
@@ -237,7 +220,7 @@ std::shared_ptr<detail::RuntimeClientRecord> Register(std::shared_ptr<RuntimeCli
     CloseHandle(thread);
     return record;
 }
-}
+} // namespace
 RuntimeSubscription RegisterRuntimeClient(std::shared_ptr<RuntimeClient> client) {
     return RuntimeSubscription(Register(std::move(client)));
 }
@@ -256,10 +239,10 @@ RuntimeSubscription::~RuntimeSubscription() {
     RequestStop();
     delete state_;
 }
-RuntimeSubscription::RuntimeSubscription(RuntimeSubscription&& other) noexcept : state_(other.state_) {
+RuntimeSubscription::RuntimeSubscription(RuntimeSubscription &&other) noexcept : state_(other.state_) {
     other.state_ = nullptr;
 }
-RuntimeSubscription& RuntimeSubscription::operator=(RuntimeSubscription&& other) noexcept {
+RuntimeSubscription &RuntimeSubscription::operator=(RuntimeSubscription &&other) noexcept {
     if (this != &other) {
         RequestStop();
         delete state_;
@@ -287,14 +270,18 @@ RuntimeHostStatus ReadRuntimeHostStatus() {
         return out;
     }
     std::lock_guard<std::mutex> state(Instance()->status_mutex);
-    return Instance()->status;
+    auto out = Instance()->status;
+    out.capabilities = {detail::QueryCapabilityReady(detail::RuntimeCapabilitySlot::EntityLifecycle),
+                        detail::QueryCapabilityReady(detail::RuntimeCapabilitySlot::ModelRelease),
+                        detail::QueryCapabilityReady(detail::RuntimeCapabilitySlot::EventRecordLifetime)};
+    return out;
 }
 namespace detail {
-std::shared_ptr<RuntimeMetadata> RetainRuntimeMetadata(RuntimeMetadata& provider) {
+std::shared_ptr<RuntimeMetadata> RetainRuntimeMetadata(RuntimeMetadata &provider) {
     std::lock_guard<std::mutex> lock(StartMutex());
     if (!Instance() || Instance()->metadata.get() != &provider)
         throw std::logic_error("resident presentation service needs the actual RuntimeHost provider");
     return Instance()->metadata;
 }
-}
-}
+} // namespace detail
+} // namespace hksr::api

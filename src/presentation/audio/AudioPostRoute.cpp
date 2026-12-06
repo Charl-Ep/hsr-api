@@ -229,11 +229,12 @@ AudioPostRoute::AudioPostRoute(AudioPostOperations operations, Select select, Tr
     if (router.target && router.target != state->operations.entry.code)
         throw std::runtime_error("audio post route entry differs");
     if (!router.target) {
-        router.hooks.Install(
+        router.hooks.Bind(
             {{"owned audio PostEvent", state->operations.entry.code, AudioPostThunk<State>::Address()}});
         router.target = state->operations.entry.code;
     }
     auto clients = std::make_shared<State::Router::Clients>(*std::atomic_load(&router.clients));
+    router.hooks.RequireReady();
     clients->push_back(state);
     std::atomic_store(&router.clients, std::shared_ptr<const State::Router::Clients>(std::move(clients)));
     state_ = std::move(state);

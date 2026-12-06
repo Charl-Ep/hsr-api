@@ -17,14 +17,14 @@ The preset builds in `out/release` and installs to `out/install`. First configur
 - `bin/Hksr.Api.dll`, `lib/Hksr.Api.lib` and public headers.
 - CMake packages `HksrApi` and `HksrApiNative`.
 - Documentation, package metadata and licenses.
-- With testing enabled, binary-consumer checks under `checks/abi4`.
+- With testing enabled, binary-consumer checks under `checks/abi5`.
 
 CPack produces a Release ZIP named `HksrApi-<version>-win64-msvc<toolset>-Release.zip`. Use separate install directories for Debug and Release.
 
 ## Consume the package
 
 ```cmake
-find_package(HksrApi 4.7.0 CONFIG REQUIRED COMPONENTS abi4)
+find_package(HksrApi 4.7.1 CONFIG REQUIRED COMPONENTS abi5)
 target_link_libraries(MyMod PRIVATE Hksr::Api)
 ```
 

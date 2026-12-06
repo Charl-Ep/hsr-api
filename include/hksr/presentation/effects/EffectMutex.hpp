@@ -1,5 +1,5 @@
 #pragma once
-#include "EffectControl.hpp"
+#include <hksr/presentation/effects/EffectControl.hpp>
 #include <optional>
 
 namespace hksr::api {

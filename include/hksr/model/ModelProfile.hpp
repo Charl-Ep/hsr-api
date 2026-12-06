@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 
 namespace hksr::api {
 // These references must belong to this instance and remain rooted by the SDK

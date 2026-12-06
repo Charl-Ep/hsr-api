@@ -1,5 +1,5 @@
 #pragma once
-#include "References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 // The runtime metadata provider implements allocation from the CURRENT domain.

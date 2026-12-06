@@ -6,7 +6,7 @@
 #include <set>
 
 namespace hksr::api::detail {
-// Follows DECLARATION relationships to tasks, not runtime entity references.
+// Follows declaration relationships to tasks, not runtime entity references.
 // Rank-one reference arrays and configuration records. TaskConfig/JsonConfig
 // descendants may live outside RPG.GameCore, including the empty namespace.
 // Value types, strings, Unity objects and generic containers are not traversed.

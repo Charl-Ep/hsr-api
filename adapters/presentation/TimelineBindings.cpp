@@ -52,6 +52,15 @@ ObjectResult ResolveTimelineAssetType(ManagedObjects& o) {
 bool IsTimelineAsset(const DeclaredType& type) {
     return type.name_space == "UnityEngine.Timeline" && type.name == "TimelineAsset";
 }
+TimelineTrackKind ClassifyTimelineTrack(const DeclaredType& type) {
+    if (type.name_space == "UnityEngine.Timeline" && type.name == "MarkerTrack")
+        return TimelineTrackKind::Marker;
+    if ((type.name_space == "RPGTools.Timeline" &&
+         (type.name == "LightControlTrack" || type.name == "SceneLightControlTrack")) ||
+        (type.name_space == "RPGTools.Timeline.EnvironmentSyetem" && type.name == "EnviroSysAdjustLevelTrack"))
+        return TimelineTrackKind::EnvironmentLight;
+    return TimelineTrackKind::Other;
+}
 ReferenceListMethods ResolveTimelineTrackList(const DeclaredType& type) {
     return ResolveReferenceListMethods(type, "UnityEngine.Timeline.TrackAsset");
 }

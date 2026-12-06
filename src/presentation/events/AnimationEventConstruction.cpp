@@ -212,9 +212,9 @@ AnimationEventConstruction::AnimationEventConstruction(MethodResolver& methods, 
     if (router.entry && router.entry != builder.code)
         throw std::invalid_argument("event task builder belongs to another runtime");
     if (!router.entry) {
-        if (router.hook.Pending())
+        if (router.hook.HasEntries())
             throw std::logic_error("event task observation installation incomplete");
-        router.hook.Install({{"event task construction", builder.code,
+        router.hook.Bind({{"event task construction", builder.code,
                               reinterpret_cast<void*>(&detail::AnimationBuildEntry<&State::Build>)}});
         router.entry = builder.code;
     }
@@ -235,6 +235,9 @@ void AnimationEventConstruction::ActivateOnCurrentThread() {
         return;
     DWORD empty = 0;
     const auto current = GetCurrentThreadId();
+    if (holder_->state->thread.load() == current) return;
+    try { State::Route().hook.RequireReady(); holder_->subscription->RequireReady(); }
+    catch (const std::exception& error) { holder_->state->Log(error.what()); return; }
     if (!holder_->state->thread.compare_exchange_strong(empty, current) && empty != current)
         throw std::logic_error("event construction observer cannot migrate engine threads");
 }

@@ -74,6 +74,31 @@ bool ActorEmotionSetup::Close() {
     config_ = 0;
     return true;
 }
+void ActorEmotionSetup::ApplyConfiguration(void* emotion, void* configuration) {
+    if (status_.attempted) return;
+    status_.attempted = true;
+    status_.requested_graph = true;
+    try {
+        if (!emotion || !configuration) throw std::invalid_argument("explicit emotion/configuration required");
+        Require(native::Call(methods_.graph, &graph_, emotion), "read explicit emotion graph");
+        status_.has_graph = graph_ != nullptr;
+        if (!graph_) throw std::runtime_error("explicit expression Graph absent");
+        status_.config_loaded = true; // Borrowed, retained by the profile owner.
+        Require(native::CallVoid(methods_.apply_config, emotion, configuration), "apply explicit emotion configuration");
+        Require(native::CallVoid(methods_.select_mode, emotion, true), "enable explicit emotion graph");
+        Require(native::CallVoid(methods_.auto_blink, graph_, true), "enable official automatic blink");
+        Require(native::CallVoid(methods_.eye_blink, graph_, true), "enable official eye-state blink");
+        Require(native::CallVoid(methods_.always_evaluate, graph_, true), "enable owned graph evaluation");
+        void* built = nullptr;
+        Require(native::Call(methods_.built_graph, &built, graph_), "read explicit initialized graph");
+        status_.graph_built = built != nullptr;
+        status_.ready = status_.graph_built; // A later observation may complete Start.
+    } catch (const std::exception& error) {
+        status_.error = error.what();
+        // No automatic replay or restoration. This Graph is the caller's
+        // private Art; its normal native lifecycle will retire partial setup.
+    }
+}
 
 struct ActorEmotionBoundary::State {
     Handler handler;

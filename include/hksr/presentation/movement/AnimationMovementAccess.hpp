@@ -1,5 +1,5 @@
 #pragma once
-#include "AnimationMovementData.hpp"
+#include <hksr/presentation/movement/AnimationMovementData.hpp>
 
 namespace hksr::api {
 struct GameEntity;

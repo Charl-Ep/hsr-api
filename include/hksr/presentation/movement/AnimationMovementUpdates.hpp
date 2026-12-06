@@ -1,5 +1,5 @@
 #pragma once
-#include "AnimationMovementAccess.hpp"
+#include <hksr/presentation/movement/AnimationMovementAccess.hpp>
 
 namespace hksr::api {
 HKSR_API Method ResolveAnimationMovementUpdate(MethodResolver&);

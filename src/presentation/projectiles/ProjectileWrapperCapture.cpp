@@ -82,7 +82,7 @@ void ProjectileWrapperCapture::Prepare(MethodResolver& resolver) {
             throw std::runtime_error("projectile wrapper capture domain changed");
         return;
     }
-    r.hooks.Install({{"projectile wrapper factory", factory.code,
+    r.hooks.Bind({{"projectile wrapper factory", factory.code,
                       reinterpret_cast<void*>(&ProjectileWrapperEntry<&State::Factory>)},
                      {"projectile wrapper birth", ctor,
                       reinterpret_cast<void*>(&ProjectileConstructionEntry<&State::Constructor>)}});
@@ -96,6 +96,7 @@ ProjectileWrapperCapture::~ProjectileWrapperCapture() {
     End();
 }
 void ProjectileWrapperCapture::Begin(void* carrier) {
+    if (State::Route().hooks.HasEntries()) State::Route().hooks.RequireReady();
     if (state_->active)
         throw std::logic_error("projectile wrapper capture already active");
     state_->carrier = carrier;

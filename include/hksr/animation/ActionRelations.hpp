@@ -1,5 +1,5 @@
 #pragma once
-#include "OfficialCatalog.hpp"
+#include <hksr/animation/OfficialCatalog.hpp>
 #include <optional>
 
 namespace hksr::api {

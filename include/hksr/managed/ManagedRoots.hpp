@@ -1,5 +1,5 @@
 #pragma once
-#include "References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 using ManagedRootId = std::uint64_t;

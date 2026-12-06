@@ -1,4 +1,5 @@
 #include "EffectLayoutBindings.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <stdexcept>
 namespace hksr::api::detail {
@@ -42,8 +43,7 @@ EffectLayoutNativeBindings ResolveEffectLayoutBindings(RuntimeMetadata& m,
     s->copy = m.Resolve("", "CIIFBLMIPGP", "LFINAIMIDEM", "System.Void", {"RPG.Client.Effect_MahJongAutoLayout"});
     s->clear = m.Resolve("", "CIIFBLMIPGP", "DCDEEALNBKC", "System.Void", {});
     auto* name = retain(m.NewStringUtf8("InheriteLayout"));
-    const auto find = m.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                {"System.String", "System.Reflection.BindingFlags"});
+    const auto find = hksr::api::detail::ResolveReflectionFieldLookup(m);
     ObjectResult field;
     field.call = native::Call(find, &field.object, s->plugin_type, name, 52);
     s->inherit_field = retain(field);

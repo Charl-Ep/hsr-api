@@ -57,6 +57,9 @@ struct TypeObservations {
     std::vector<NativeType> types;
     std::vector<std::string> errors;
 };
+struct MetadataTypeLookup {
+    void* class_from_name = nullptr;
+};
 struct FieldObservation {
     void* metadata = nullptr;
     DeclaredField declaration;
@@ -81,6 +84,7 @@ class NativeMetadataReader {
   public:
     explicit NativeMetadataReader(MetadataConnection connection);
     TypeObservations ObserveTypes() const;
+    NativeType FindType(MetadataTypeLookup lookup, const char* name_space, const char* name) const;
     std::vector<NativeType> ReadTypes() const;
     MethodObservations ObserveMethods(const NativeType& type) const;
     DeclaredType ReadMethods(const NativeType& type) const;
@@ -90,7 +94,8 @@ class NativeMetadataReader {
     FieldObservations ObserveFields(const NativeType& type) const;
     NativeType ParentType(const NativeType& type) const;
     NativeType FieldType(void* field) const;
-    std::vector<DeclaredField> ReadFields(const NativeType& type, bool include_parents) const;
+    std::vector<DeclaredField> ReadFields(const NativeType& type, bool include_parents,
+        const std::function<FieldObservations(const NativeType&)>& observe = {}) const;
     NativeType ParameterType(Method method, unsigned index) const;
     NativeType ReturnType(Method method) const;
     NativeType DescribeType(void* klass) const;

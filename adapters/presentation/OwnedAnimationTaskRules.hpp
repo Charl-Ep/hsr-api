@@ -8,8 +8,13 @@ namespace hksr::api::detail {
 // The construction policy applies these only after confirming entity ownership.
 inline std::vector<std::string> DisabledOwnedAnimationTasks(AnimationTaskPolicy animation,
                                                             PresentationIsolationPolicy isolation) {
-    std::vector<std::string> result{"RPG.Client.AdventureGameplayLockWithDelay", "RPG.GameCore.GlobalTimeSlow",
-                                    "RPG.GameCore.RemoveGlobalTimeSlow"};
+    std::vector<std::string> result;
+    if (!animation.allow_input_lock)
+        result.emplace_back("RPG.Client.AdventureGameplayLockWithDelay");
+    if (!animation.allow_world_time) {
+        result.emplace_back("RPG.GameCore.GlobalTimeSlow");
+        result.emplace_back("RPG.GameCore.RemoveGlobalTimeSlow");
+    }
     if (!animation.allow_camera_noise)
         result.emplace_back("RPG.GameCore.VCameraNoiseChange");
     if (!isolation.allow_timeline_environment)

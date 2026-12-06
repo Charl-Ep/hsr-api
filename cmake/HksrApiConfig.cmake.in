@@ -1,5 +1,13 @@
 @PACKAGE_INIT@
 set(HksrApi_INTERFACE_GENERATION @HKSR_API_INTERFACE_GENERATION@)
+set(HksrApi_DISPLAY_VERSION "@HKSR_API_DISPLAY_VERSION@")
+set(HksrApi_BUILD_ID "@HKSR_API_BUILD_ID@")
+if(DEFINED HksrApiNative_BUILD_ID AND NOT HksrApiNative_BUILD_ID STREQUAL HksrApi_BUILD_ID)
+    set(HksrApi_FOUND FALSE)
+    set(HksrApi_NOT_FOUND_MESSAGE
+        "HksrApi build '${HksrApi_BUILD_ID}' does not match HksrApiNative build '${HksrApiNative_BUILD_ID}'")
+    return()
+endif()
 set(HksrApi_abi@HKSR_API_INTERFACE_GENERATION@_FOUND TRUE)
 set(HksrApi_FOUND TRUE)
 check_required_components(HksrApi)

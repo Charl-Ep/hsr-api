@@ -40,21 +40,14 @@ std::atomic<std::uint64_t> next_trigger{0}, next_submission{0};
 struct EffectSubmissions::State : detail::EffectSubmissionBindings {
     struct Router {
         std::array<detail::NativeHooks, 3> hooks;
-        std::array<bool, 3> supported{};
         std::mutex install;
-        bool Pending() const {
-            for (const auto& hook : hooks)
-                if (hook.Pending())
-                    return true;
-            return false;
-        }
         void* Original(std::size_t logical) const {
             return hooks[logical].Original(0);
         }
         using Clients = std::vector<std::shared_ptr<State>>;
         std::shared_ptr<const Clients> clients = std::make_shared<const Clients>();
         std::array<void*, 3> entries{};
-        bool installed = false;
+        bool bound = false;
         std::size_t id_offset = 0;
     };
     static Router& Route() {
@@ -128,7 +121,7 @@ struct EffectSubmissions::State : detail::EffectSubmissionBindings {
         const auto active = std::any_of(clients->begin(), clients->end(), [](const auto& client) {
             return client->thread.load() == GetCurrentThreadId();
         });
-        if (!active || !Route().supported[kind == EffectSubmissionKind::Asynchronous ? 0 : 1])
+        if (!active || !Route().hooks[kind == EffectSubmissionKind::Asynchronous ? 0 : 1].Ready())
             return nullptr;
         std::unique_ptr<Batch> batch;
         try {
@@ -220,7 +213,7 @@ struct EffectSubmissions::State : detail::EffectSubmissionBindings {
     static void Trigger(void* object, void* metadata) {
         TriggerFrame frame{object, ++next_trigger, detail::CurrentAnimationExecutionScope()};
         auto* previous = current_trigger;
-        current_trigger = Route().supported[2] ? &frame : nullptr;
+        current_trigger = Route().hooks[2].Ready() ? &frame : nullptr;
         __try {
             detail::ForwardEffectVoid(Route().Original(2), object, metadata);
         } __finally {
@@ -287,12 +280,10 @@ EffectSubmissions::EffectSubmissions(MethodResolver& methods, ReferenceMethods r
         state->Log(error);
     if (!state->trigger_error.empty())
         state->Log(state->trigger_error);
-    if (router.installed) {
+    if (router.bound) {
         if (router.entries != entries || router.id_offset != state->id_offset)
             throw std::invalid_argument("effect submission observer belongs to another runtime");
     } else {
-        if (router.Pending())
-            throw std::logic_error("effect submission installation incomplete");
         router.id_offset = state->id_offset;
         router.entries = entries;
         const std::array<detail::HookSpec, 3> specs{
@@ -306,13 +297,12 @@ EffectSubmissions::EffectSubmissions(MethodResolver& methods, ReferenceMethods r
             if (!entries[i] || (i == 2 && !state->trigger_error.empty()))
                 continue;
             try {
-                router.hooks[i].Install({specs[i]});
-                router.supported[i] = true;
+                router.hooks[i].Bind({specs[i]});
             } catch (const std::exception& e) {
                 state->Log(e.what());
             }
         }
-        router.installed = true;
+        router.bound = true;
     }
     auto clients = std::make_shared<State::Router::Clients>(*std::atomic_load(&router.clients));
     clients->push_back(state);
@@ -327,6 +317,8 @@ void EffectSubmissions::ActivateOnCurrentThread() {
         return;
     DWORD empty = 0;
     const auto thread = GetCurrentThreadId();
+    if (holder_->state->thread.load() == GetCurrentThreadId()) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) holder_->state->Log(error);
     if (!holder_->state->thread.compare_exchange_strong(empty, thread) && empty != thread)
         throw std::logic_error("effect submissions cannot migrate engine threads");
 }

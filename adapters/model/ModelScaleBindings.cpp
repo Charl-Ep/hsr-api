@@ -1,4 +1,5 @@
 #include "ModelScaleBindings.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <stdexcept>
 namespace hksr::api::detail {
@@ -57,8 +58,7 @@ ModelScaleBindings ResolveModelScaleBindings(RuntimeMetadata& metadata, const Mo
         keep(metadata.NewStringUtf8("ScaleCharacterModel")); // exact gen73 literal, not inferred from task name
     auto* type = keep(metadata.ManagedType("RPG.GameCore", "ScaleCharacterModel"));
     auto* name = keep(metadata.NewStringUtf8("Multiplier"));
-    const auto get = metadata.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                      {"System.String", "System.Reflection.BindingFlags"});
+    const auto get = hksr::api::detail::ResolveReflectionFieldLookup(metadata);
     ObjectResult field;
     field.call = native::Call(get, &field.object, type, name, 54);
     s.multiplier_field = keep(field);

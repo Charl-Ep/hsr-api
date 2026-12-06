@@ -1,5 +1,6 @@
 #pragma once
-#include "../Export.hpp"
+#include <hksr/Export.hpp>
+#include <memory>
 
 namespace hksr::api {
 struct PresentationBindings;
@@ -13,6 +14,8 @@ class ManagedArrays;
 class HierarchyAccess;
 class SceneObjects;
 class VisualObjects;
+class RendererAccess;
+class UnityObjectResources;
 class AdventureConfig;
 class ComponentConfig;
 
@@ -34,6 +37,8 @@ class HKSR_API PresentationResources {
     const HierarchyAccess& Hierarchy() const;
     const SceneObjects& Scene() const;
     const VisualObjects& Visuals() const;
+    const RendererAccess& Renderers() const;
+    std::shared_ptr<const UnityObjectResources> ObjectResources() const;
     const AdventureConfig& Config() const;
     const ComponentConfig& Components() const;
 

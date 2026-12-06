@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 #include <array>
 #include <cstdint>
 

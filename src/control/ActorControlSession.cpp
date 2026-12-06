@@ -1,9 +1,10 @@
 #include <hksr/control/ActorControlSession.hpp>
 #include "../../adapters/control/ControlNativeBindings.hpp"
 #include <hksr/runtime/OperationTrace.hpp>
-#include <hksr/control/ActorControlBindings.hpp>
-#include <hksr/model/ArtAdmission.hpp>
+#include <hksr/bindings/ActorControlBindings.hpp>
+#include <hksr/unity/VisualObjects.hpp>
 #include <hksr/unity/SceneObjects.hpp>
+#include <algorithm>
 #include <map>
 #include <hksr/entity/LifecycleHooks.hpp>
 #include <cmath>
@@ -85,6 +86,10 @@ struct ActorControlSession::State {
     void Cancel();
     bool Close(const WorldFrame&);
     void Service(const WorldFrame&, ActorControlServices, GameEntity*, bool);
+    void ServicePlacement(ManagedObjects&, bool ready);
+    void ServiceGaze(ActorControlServices, GameEntity*, bool ready);
+    void ClearAutoGaze();
+    void ServiceAutoGaze(ManagedObjects&, bool ready);
     EntityToken owner_;
     GameWorld* world_;
     EntityAccess entities_;
@@ -97,6 +102,7 @@ struct ActorControlSession::State {
     std::vector<ManagedRootId> handles_;
     std::map<detail::ControlType, void*> types_;
     void* controller_ = nullptr;
+    void* transform_ = nullptr;
     void* driver_ = nullptr;
     void* mono_ = nullptr;
     void* look_ = nullptr;
@@ -129,7 +135,12 @@ struct ActorControlSession::State {
         std::optional<bool> snap_to_ground;
     };
     std::vector<Pose> pending_;
+    std::optional<Rotation4> pending_facing_;
     GazeRequest gaze_;
+    GameEntity* desired_auto_target_ = nullptr;
+    AutoGazeSource desired_auto_source_ = AutoGazeSource::Trigger;
+    GameEntity* registered_auto_target_ = nullptr;
+    AutoGazeSource registered_auto_source_ = AutoGazeSource::Trigger;
     ActorControlStatus status_;
 };
 bool ActorControlSession::State::Ended() const {
@@ -261,7 +272,7 @@ void ActorControlSession::State::BindGaze(void* mono, void* look, bool direct) {
 }
 void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
     OperationSpan timing("sdk.controls.gaze");
-    auto mono = control_.Mono(controller_);
+    auto mono = controller_ ? control_.Mono(controller_) : ObjectResult{{true, 0}, nullptr};
     EnsureActive();
     Require(mono.call.returned, "current MonoAvatar query failed");
     if (mono.object) {
@@ -283,7 +294,7 @@ void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
         head_name_ = Keep(detail::ControlHeadName(s.objects));
     const auto head = control_.ModelHead(model, head_name_);
     EnsureActive();
-    Require(head.call.returned && head.object, "current model head unavailable for gaze");
+    Require(head.call.returned && (head.object || !controller_), "current model head unavailable for gaze");
     const auto root = placement_.Root(owner_.entity);
     EnsureActive();
     Require(root.call.returned && root.object, "current entity root unavailable for gaze");
@@ -293,7 +304,9 @@ void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
         if (alive.read.returned && alive.value) {
             const auto cached = control_.IkHead(look_);
             EnsureActive();
-            if (cached.call.returned && cached.object == head.object)
+            if (cached.call.returned && cached.object &&
+                (cached.object == head.object || (!head.object && selection_root_ == root.object &&
+                                                   cached.object == selection_head_)))
                 return;
         }
         RequireRestored("previous gaze binding still in use");
@@ -304,7 +317,7 @@ void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
     if (selection_root_ != root.object || selection_head_ != head.object || selection_revision_ != revision_) {
         candidates_ = nullptr;
         selection_root_ = Keep(root);
-        selection_head_ = Keep(head);
+        selection_head_ = head.object ? Keep(head) : nullptr;
         selection_revision_ = revision_;
     }
     if (!candidates_) {
@@ -318,6 +331,20 @@ void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
     EnsureActive();
     Require(count.read.returned && count.value >= 0, "LookAtIK component list unavailable");
     void* match = nullptr;
+    std::vector<void*> owned_transforms;
+    if (!head.object) {
+        auto& type = types_[detail::ControlType::Transform];
+        if (!type)
+            type = Keep(detail::ResolveControlType(s.objects, detail::ControlType::Transform));
+        const auto transforms = Keep(s.scene.Components(root.object, type, true));
+        const auto size = arrays_.Length(transforms);
+        Require(size.read.returned && size.value >= 0, "current actor transform list unavailable");
+        for (int i = 0; i < size.value; ++i) {
+            const auto value = arrays_.Get(transforms, i);
+            Require(value.call.returned, "current actor transform list unreadable");
+            owned_transforms.push_back(value.object);
+        }
+    }
     for (int i = 0; i < count.value; ++i) {
         const auto item = arrays_.Get(candidates_, i);
         EnsureActive();
@@ -332,10 +359,13 @@ void ActorControlSession::State::ResolveGaze(ActorControlServices s) {
         const auto binding = control_.IkHead(item.object);
         EnsureActive();
         Require(binding.call.returned, "LookAtIK head binding unreadable");
-        if (binding.object != head.object)
+        if (!binding.object || (head.object ? binding.object != head.object :
+            std::find(owned_transforms.begin(), owned_transforms.end(), binding.object) == owned_transforms.end()))
             continue;
         Require(!match || match == item.object, "multiple LookAtIK components bind the current head");
         match = item.object;
+        if (!head.object)
+            selection_head_ = Keep(binding);
     }
     Require(match != nullptr, "no official LookAtIK bound to current model head");
     BindGaze(nullptr, match, true);
@@ -350,6 +380,8 @@ void ActorControlSession::State::Cancel() {
     Result(gaze_result_, ControlPhase::Cancelled, "control session ended before gaze application");
     Result(servicing_gaze_, ControlPhase::Cancelled, "control session interrupted during gaze application");
     pending_.clear();
+    pending_facing_.reset();
+    desired_auto_target_ = nullptr;
     write_results_.clear();
     if (write_)
         write_->cancelled = true;
@@ -370,6 +402,7 @@ bool ActorControlSession::State::Close(const WorldFrame& frame) {
             return false;
         if (Restore() != ControlPhase::Returned)
             return false;
+        ClearAutoGaze();
         if (ground_baseline_) {
             if (!control_.ForbidGround(controller_, ground_baseline_->forbid).returned)
                 return false;
@@ -405,6 +438,14 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
     if (!entity.owner_world.read.returned || entity.owner_world.value != world_ || !entity.loaded.read.returned ||
         !entity.loaded.value)
         return;
+    ServicePlacement(s.objects, ready);
+    if (!closing_ && !Ended())
+        ServiceGaze(s, target, ready);
+    if (!closing_ && !Ended())
+        ServiceAutoGaze(s.objects, ready);
+}
+
+void ActorControlSession::State::ServicePlacement(ManagedObjects& objects, bool ready) {
     CollectPlacement();
     status_.live = placement_.ReadEntity(owner_.entity);
     if (!ready)
@@ -425,8 +466,8 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
         if (!batch.empty()) {
             Require(status_.live.ready, "current pose unavailable");
             if (!controller_)
-                controller_ =
-                    Keep({{true, 0}, Component(owner_.entity, detail::ControlType::AdventureController, s.objects)});
+                if (auto* controller = Component(owner_.entity, detail::ControlType::AdventureController, objects))
+                    controller_ = Keep({{true, 0}, controller});
             auto p = write_ ? write_->position : status_.live.position;
             auto q = write_ ? write_->rotation : status_.live.rotation;
             EnsureActive();
@@ -447,7 +488,7 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
                 }
                 results.push_back(request.result);
             }
-            if (snap && !ground_baseline_) {
+            if (controller_ && snap && !ground_baseline_) {
                 const auto original = control_.ForbidGround(controller_);
                 EnsureActive();
                 const auto only = control_.NavigationOnly(controller_);
@@ -458,14 +499,26 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
                         "ground/movement policy unavailable");
                 ground_baseline_ = GroundBaseline{original.value, only.value, ground.value};
             }
-            auto next = QueueMovementPlacement(owner_, controller_, p, q, snap);
-            if (snap) {
+            auto next = controller_ ? QueueMovementPlacement(owner_, controller_, p, q, snap)
+                                    : std::make_shared<PlacementWrite>();
+            if (!controller_) {
+                if (!transform_)
+                    if (auto* t = Component(owner_.entity, detail::ControlType::EntityTransform, objects))
+                        transform_ = Keep({{true, 0}, t});
+                EnsureActive();
+                Require(transform_ != nullptr, "current actor has no native transform");
+                next->position = p;
+                next->rotation = q;
+                next->call = control_.PlaceTransform(transform_, p, q);
+                next->completed = true;
+            } else if (snap) {
                 // The immediate position setter and continuous movement use
                 // separate official policies. The direct-motion route keeps
                 // animation/navigation deltas but bypasses terrain correction.
                 next->navigation_only = *snap ? ground_baseline_->only : true;
                 next->navigation_ground = *snap ? ground_baseline_->ground : false;
             }
+            pending_facing_.reset();
             for (const auto& receipt : replaced)
                 Result(receipt, ControlPhase::Superseded, "absolute pose replaced this pending contribution");
             if (write_)
@@ -476,6 +529,18 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
                 Result(receipt, ControlPhase::Running, "waiting for official movement write");
             status_.placement = PlacementPhase::Waiting;
             status_.placement_error.clear();
+            CollectPlacement();
+        } else if (ready && status_.live.ready && pending_facing_) {
+            const auto facing = *pending_facing_;
+            pending_facing_.reset();
+            if (!transform_)
+                if (auto* t = Component(owner_.entity, detail::ControlType::EntityTransform, objects))
+                    transform_ = Keep({{true, 0}, t});
+            EnsureActive();
+            if (transform_) {
+                control_.SetTransformRotation(transform_, facing);
+                status_.live = placement_.ReadEntity(owner_.entity);
+            }
         }
     } catch (const std::exception& e) {
         for (const auto& request : batch)
@@ -484,8 +549,9 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
         status_.placement_error = e.what();
     }
     status_.placement_pending = !pending_.empty() || (write_ && !write_->cancelled);
-    if (closing_ || Ended())
-        return;
+}
+
+void ActorControlSession::State::ServiceGaze(ActorControlServices s, GameEntity* target, bool ready) {
     // Model swaps own their own look policy. Restore before the old model is
     // detached, then rediscover the current Mono/IK at the next ready boundary.
     if (!ready) {
@@ -520,9 +586,6 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
     } finish_gaze{servicing_gaze_};
     Result(receipt, ControlPhase::Running, "applying official gaze request");
     try {
-        if (!controller_)
-            controller_ =
-                Keep({{true, 0}, Component(owner_.entity, detail::ControlType::AdventureController, s.objects)});
         if (gaze.mode == GazeMode::Automatic) {
             RequireRestored("automatic look policy restoration failed");
             EnsureActive();
@@ -531,10 +594,14 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
             Result(receipt, ControlPhase::Returned, "automatic gaze policy restored");
             return;
         }
+        if (!controller_)
+            if (auto* controller = Component(owner_.entity, detail::ControlType::AdventureController, s.objects))
+                controller_ = Keep({{true, 0}, controller});
         ResolveGaze(s);
         if (!driver_)
-            driver_ = Keep({{true, 0}, Component(owner_.entity, detail::ControlType::GazeDriver, s.objects)});
-        if (!owns_policy_) {
+            if (auto* driver = Component(owner_.entity, detail::ControlType::GazeDriver, s.objects))
+                driver_ = Keep({{true, 0}, driver});
+        if (driver_ && !owns_policy_) {
             const auto enabled = control_.Automatic(driver_);
             EnsureActive();
             Require(enabled.read.returned, "automatic look policy unavailable");
@@ -586,7 +653,7 @@ void ActorControlSession::State::Service(const WorldFrame& frame, ActorControlSe
                 // never a retained exploration Mono or a guessed bone path.
                 auto* model = Component(target, detail::ControlType::Model, s.objects);
                 if (!head_name_)
-                    head_name_ = Keep(s.objects.NewStringUtf8("Head"));
+                    head_name_ = Keep(detail::ControlHeadName(s.objects));
                 EnsureActive();
                 const auto head = control_.ModelHead(model, head_name_);
                 EnsureActive();
@@ -656,6 +723,13 @@ ActorControlSession::~ActorControlSession() {
 ControlReceipt ActorControlSession::Place(Position3 p, Rotation4 q, bool relative, std::optional<bool> snap_to_ground) {
     return state_->Place(p, q, relative, snap_to_ground);
 }
+void ActorControlSession::SetFacing(Rotation4 rotation) {
+    Require(!state_->closing_, "controls closing");
+    Require(std::isfinite(rotation.x) && std::isfinite(rotation.y) && std::isfinite(rotation.z) &&
+                std::isfinite(rotation.w),
+            "facing rotation must be finite");
+    state_->pending_facing_ = rotation;
+}
 ControlReceipt ActorControlSession::Look(GazeRequest request) {
     Require(!state_->closing_, "controls closing");
     Require(std::isfinite(request.max_distance) && request.max_distance >= 0,
@@ -671,6 +745,57 @@ ControlReceipt ActorControlSession::Look(GazeRequest request) {
     state_->gaze_ = request;
     ++state_->revision_;
     return result;
+}
+void ActorControlSession::State::ClearAutoGaze() {
+    if (registered_auto_target_ && driver_ && control_.SupportsAutoGazeCandidates()) {
+        control_.RemoveAutoGazeCandidate(driver_, registered_auto_target_,
+                                         static_cast<std::int32_t>(registered_auto_source_));
+    }
+    registered_auto_target_ = nullptr;
+}
+void ActorControlSession::State::ServiceAutoGaze(ManagedObjects& objects, bool ready) {
+    if (!ready || !control_.SupportsAutoGazeCandidates()) {
+        ClearAutoGaze();
+        return;
+    }
+    GameEntity* target = desired_auto_target_;
+    const AutoGazeSource source = desired_auto_source_;
+    if (target) {
+        const auto target_state = entities_.Read(target);
+        EnsureActive();
+        if (!target_state.owner_world.read.returned || target_state.owner_world.value != world_ ||
+            !target_state.loaded.read.returned || !target_state.loaded.value) {
+            target = nullptr;
+        }
+    }
+    if (target == registered_auto_target_ && (!target || source == registered_auto_source_))
+        return;
+    try {
+        if (!driver_) {
+            if (auto* driver = Component(owner_.entity, detail::ControlType::GazeDriver, objects))
+                driver_ = Keep({{true, 0}, driver});
+        }
+        if (!driver_) {
+            registered_auto_target_ = nullptr;
+            return;
+        }
+        ClearAutoGaze();
+        if (target) {
+            if (!head_name_)
+                head_name_ = Keep(detail::ControlHeadName(objects));
+            if (control_.AddAutoGazeCandidate(driver_, target, static_cast<std::int32_t>(source), head_name_).returned) {
+                registered_auto_target_ = target;
+                registered_auto_source_ = source;
+            }
+        }
+    } catch (...) {
+    }
+}
+void ActorControlSession::OfferAutoGaze(GameEntity* target, AutoGazeSource source) {
+    if (state_->closing_)
+        return;
+    state_->desired_auto_target_ = target;
+    state_->desired_auto_source_ = source;
 }
 void ActorControlSession::Service(const WorldFrame& frame, ActorControlServices services, GameEntity* target,
                                   bool ready) {

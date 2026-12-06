@@ -1,7 +1,7 @@
 #pragma once
 #include <memory>
-#include "../../managed/References.hpp"
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/managed/References.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <vector>
 #include <string>
 

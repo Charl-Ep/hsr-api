@@ -1,4 +1,5 @@
 #include "ManagedConfigProjection.hpp"
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/MetadataReader.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <hksr/unity/ComponentConfig.hpp>
@@ -94,8 +95,7 @@ struct ManagedConfigProjection::State {
         auto* name = Object(objects.NewStringUtf8(selected.name.c_str()));
         Require(type && name, "configuration field identity absent");
         // DeclaredOnly avoids a same-named field on a derived/parent class.
-        auto* field = Invoke(methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                             {"System.String", "System.Reflection.BindingFlags"}),
+        auto* field = Invoke(hksr::api::detail::ResolveReflectionFieldLookup(methods),
                              type, name, 54);
         Require(field != nullptr, "configuration reflection field absent");
         const auto actual = metadata.ReadObjectType(field);

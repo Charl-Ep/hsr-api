@@ -4,8 +4,9 @@
 #include <hksr/managed/ManagedArrays.hpp>
 #include <hksr/managed/ManagedObjects.hpp>
 #include <hksr/unity/SceneObjects.hpp>
-#include <hksr/model/ArtAdmission.hpp>
+#include <hksr/unity/VisualObjects.hpp>
 #include <hksr/unity/ComponentConfig.hpp>
+#include <functional>
 
 namespace hksr::api {
 struct LookSupportServices {
@@ -33,6 +34,8 @@ struct LookSupportResult {
 // pose evaluation. Parent/official lifecycle owns successful components.
 class HKSR_API LookSupport {
   public:
+    using Factory = std::function<std::unique_ptr<LookSupport>()>;
+    static Factory Bind(MethodResolver&);
     LookSupport(ReferenceMethods, UnityLifetimeMethods);
     ~LookSupport(); // explicit Close; destructor never calls the game
     LookSupport(const LookSupport&) = delete;

@@ -3,8 +3,8 @@
 #include <hksr/entity/LifecycleHooks.hpp>
 #include <hksr/managed/ManagedRoots.hpp>
 #include <hksr/world/WorldFrames.hpp>
-#include "EntityOwner.hpp"
-#include "EntityCreationTypes.hpp"
+#include <hksr/entity/EntityOwner.hpp>
+#include <hksr/entity/EntityCreationTypes.hpp>
 
 namespace hksr::api {
 // One creation epoch, not a UI slot. Rebuild creates a new epoch after Close;

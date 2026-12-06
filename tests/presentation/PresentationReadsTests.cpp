@@ -4,7 +4,7 @@
 #include <hksr/presentation/audio/ActorAudio.hpp>
 #include <hksr/presentation/audio/VoiceCue.hpp>
 #include <hksr/presentation/PresentationResources.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <hksr/presentation/projectiles/OwnedProjectileGroup.hpp>
 #include <hksr/entity/LifecycleHooks.hpp>
 #include <hksr/entity/NpcCreationSession.hpp>
@@ -12,6 +12,7 @@
 #include <hksr/animation/AnimationResources.hpp>
 #include <hksr/model/ModelServices.hpp>
 #include <hksr/control/LookSupport.hpp>
+#include <hksr/unity/UnityObjectResources.hpp>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -332,22 +333,25 @@ void Test() {
     Check(second->Resources().Component(AnimationComponent::Model, objects).object == &model);
     End();
     Check(second->Close() && roots.empty());
-    // A model provider is independent of its Context wrapper. Its factory
-    // owners do not share root collections or dispose one another's objects.
+    // Both providers survive their Context wrapper. Resource owners do not
+    // share root collections or dispose one another's objects.
     b.references.load_asset = M(Load);
     b.references.release_asset = M(Unload);
     b.lifetime = {M(NativeAlive), M(Destroy)};
+    std::shared_ptr<const UnityObjectResources> objects_resources;
     const auto models = [&] {
         PresentationContext temporary(objects, b);
+        objects_resources = temporary.Resources().ObjectResources();
         return temporary.Models();
     }();
     const auto type_count = types;
-    auto roots_a = models->CreateRoots(), roots_b = models->CreateRoots();
-    auto leases = models->CreateAssetLeases();
-    auto native = models->CreateNativeObjects();
-    auto look = models->CreateLookSupport();
+    auto roots_a = objects_resources->CreateRoots(), roots_b = objects_resources->CreateRoots();
+    auto leases = objects_resources->CreateAssetLeases();
+    auto native = objects_resources->CreateNativeObjects();
+    LookSupport look(b.references, b.lifetime);
     Check(roots.empty() && types == type_count && destroys == 0 && loads == 0);
-    Check(!models->CanOverrideBones() && !models->CanOverrideMeshAndMaterials());
+    const RendererAccess renderers(b.renderer);
+    Check(!renderers.CanOverrideBones() && !renderers.CanOverrideMesh() && !renderers.CanOverrideMaterials());
     Check(models->Entities().Read(entity).loaded.value);
     Check(models->Models().Read(reinterpret_cast<CharacterModelComponent*>(&model)).animator.value == &animator);
     Check(models->ComponentType(objects).object == &model_type && types == type_count + 1);
@@ -357,11 +361,11 @@ void Test() {
     const auto lease = leases->Acquire(&style, &model_type, false);
     Check(loads == 1 && roots.size() == 1 && leases->Object(lease) == &mesh);
     const auto object = native->Adopt(&mesh);
-    Check(roots.size() == 2 && models->Alive(&mesh).value);
-    Check(!native->Close(object).complete && destroys == 1 && !models->Alive(&mesh).value);
+    Check(roots.size() == 2 && objects_resources->Alive(&mesh).value);
+    Check(!native->Close(object).complete && destroys == 1 && !objects_resources->Alive(&mesh).value);
     Check(native->Close(object).complete && roots.size() == 1 && releases == 0);
     Check(leases->Release(lease).complete && roots.empty() && releases == 1);
-    Check(look->Close().complete && roots.empty());
+    Check(look.Close().complete && roots.empty());
     b.world_map.group_manager = M(Group);
     b.world_map.map = M(Map);
     b.world_map.identity.fill(M(MapKey));

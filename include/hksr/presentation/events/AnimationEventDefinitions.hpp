@@ -1,7 +1,7 @@
 #pragma once
-#include "AnimationEventConstruction.hpp"
-#include "../../managed/ManagedArrays.hpp"
-#include "../../unity/ComponentConfig.hpp"
+#include <hksr/presentation/events/AnimationEventConstruction.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
+#include <hksr/unity/ComponentConfig.hpp>
 
 namespace hksr::api {
 enum class AnimationEventPart { TimePoint, GroupEnter, GroupExit, Behavior };

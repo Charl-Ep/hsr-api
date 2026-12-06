@@ -1,5 +1,5 @@
 #pragma once
-#include "../Export.hpp"
+#include <hksr/Export.hpp>
 #include <cstdint>
 #include <memory>
 #include <optional>

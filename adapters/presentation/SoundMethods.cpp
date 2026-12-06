@@ -4,14 +4,21 @@
 
 namespace hksr::api {
 SoundAccessMethods ResolveSoundAccess(MethodResolver& source) {
-    return {
+    SoundAccessMethods out{
         source.Resolve("RPG.Client", "AudioManager", "PostEventWithBeginCallback", "System.UInt32",
                        {"System.String", "UnityEngine.GameObject",
                         "System.Action<System.UInt32,AkCallbackType,AkCallbackInfo>", "System.Action<System.UInt32>",
                         "AkCallbackType"}),
         source.Resolve("RPG.Client", "AudioManager", "StopEventID", "System.Void", {"System.UInt32", "System.Single"}),
         source.Resolve("UnityEngine", "Object", "IsNativeObjectAlive", "System.Boolean", {"UnityEngine.Object"},
-                       MethodKind::Static)};
+                       MethodKind::Static),
+        {}};
+    try {
+        out.set_switch = source.Resolve("RPG.Client", "AudioManager", "SetSwitch", "System.Boolean",
+                                        {"System.String", "System.String", "UnityEngine.GameObject"});
+    } catch (...) {
+    }
+    return out;
 }
 SoundDelegateLayout ResolveSoundDelegateLayout(const std::vector<DeclaredField>& fields) {
     auto offset = [&](const char* name) {

@@ -1,9 +1,9 @@
 #pragma once
 #include <hksr/presentation/effects/EffectMutex.hpp>
-#include "../metadata/RuntimeMetadata.hpp"
-#include "../managed/ManagedArrays.hpp"
-#include "../unity/ComponentConfig.hpp"
-#include "../presentation/hits/HitGeometry.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
+#include <hksr/unity/ComponentConfig.hpp>
+#include <hksr/presentation/hits/HitGeometry.hpp>
 #include <memory>
 
 namespace hksr::api {
@@ -64,6 +64,18 @@ struct PresentationConfigInput {
     std::string path;
     TextInput initial_state;
     TextArrayInput event_files, disabled_event_layers;
+};
+struct OfficialExpressionClip {
+    std::string id;
+    std::string display_name;
+    std::string clip_path;
+};
+struct AdventureExpressionSources {
+    std::string path;
+    TextInput talk_emotion_asset;
+    TextInput emotion_clip_config_asset;
+    std::vector<OfficialExpressionClip> clip_poses;
+    std::vector<CatalogIssue> issues;
 };
 template <class T> struct ConfigValue {
     bool available = false;
@@ -224,6 +236,7 @@ struct ConfigStep {
     ConfigSelection selection = ConfigSelection::Reference;
     std::int32_t index = -1;
     std::string key;
+    bool is_serial_branch = false;
 };
 enum class DefinitionRoot { Ability, GlobalModifier, GlobalTemplate };
 // An explicit official definition and reference path. Local modifiers and
@@ -365,6 +378,7 @@ class HKSR_API OfficialCatalog {
     // data selection. Value-only identity; this call performs no file IO.
     std::string ReadCatalogRevision(const std::string& installed_revision);
     TextInput ReadAdventureIdentity(const std::string& path);
+    AdventureExpressionSources ReadAdventureExpressionSources(const std::string& path);
     PresentationConfigInput ReadPresentationConfig(const std::string& path);
     // Reads one explicit document. ReferenceJsonConfig/event lists are returned
     // as values; caller controls traversal/cache. No task execution or prefab load.

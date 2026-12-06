@@ -1,7 +1,7 @@
 #include <hksr/presentation/events/NpcEventSupplement.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
-#include <hksr/presentation/events/NpcEventBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
+#include <hksr/bindings/NpcEventBindings.hpp>
 #include <hksr/entity/EntityCreationSession.hpp>
 #include <Windows.h>
 #include <algorithm>

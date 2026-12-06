@@ -1,5 +1,5 @@
 #pragma once
-#include "../../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstdint>
 namespace hksr::api {
 struct EventRecordToken {
@@ -15,6 +15,7 @@ struct EventRecordEnd {
 HKSR_API EventRecordToken TrackEventRecord(void* rooted_record);
 HKSR_API EventRecordEnd ObserveEventRecord(EventRecordToken token);
 HKSR_API void ForgetEventRecord(EventRecordToken token);
-HKSR_API void InstallEventRecordLifetime(MethodResolver& resolver);
+HKSR_API void BindEventRecordLifetime(MethodResolver& resolver);
 HKSR_API void RemoveEventRecordLifetimeAtQuiescentPoint();
+HKSR_API bool EventRecordLifetimeReady();
 }

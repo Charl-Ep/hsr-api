@@ -26,4 +26,14 @@ CallResult SoundAccess::Stop(void* manager, std::uint32_t id, float seconds) con
         return {};
     return native::CallVoid(methods_.stop, manager, id, seconds);
 }
+Observed<bool> SoundAccess::SetSwitch(void* manager, void* group, void* state, void* emitter) const {
+    Observed<bool> out;
+    if (!manager || !group || !state || !emitter || !methods_.set_switch.code)
+        return out;
+    const auto alive = EmitterAlive(emitter);
+    if (!alive.read.returned || !alive.value)
+        return out; // no listener fallback
+    out.read = native::Call(methods_.set_switch, &out.value, manager, group, state, emitter);
+    return out;
+}
 }

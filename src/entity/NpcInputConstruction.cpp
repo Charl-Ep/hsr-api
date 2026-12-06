@@ -48,7 +48,7 @@ void NpcInputConstruction::Prepare(const NpcInputOperations& ops, std::uint32_t 
         status_.phase = NpcInputPhase::LevelAllocation;
         const auto level = Keep(ops.allocate_level());
         status_.phase = NpcInputPhase::LevelDefaults;
-        Require(native::CallVoid(ops.level_ctor, Target(level)), "LevelNPCInfo constructor failed");
+        Require(native::CallVoid(ops.level_ctor, Target(level)), "NPC metadata constructor failed");
         status_.phase = NpcInputPhase::NpcId;
         // Only a primitive field on our newly allocated, rooted data object.
         // No managed-reference write and no mutation of NPCDataExcelTable row.
@@ -61,7 +61,7 @@ void NpcInputConstruction::Prepare(const NpcInputOperations& ops, std::uint32_t 
         // Verified x64 call uses indirect Vector3/Quaternion value arguments.
         Require(CallNpcDefinitionConstructor(ops.definition_ctor, Target(definition_), id, Target(label), position,
                                              rotation, Target(level)),
-                "MapNpcDef constructor failed");
+                "NPC definition constructor failed");
         status_.phase = NpcInputPhase::Ready;
         status_.ready = true;
     } catch (const std::exception& error) {

@@ -1,6 +1,6 @@
 #pragma once
-#include "EffectControl.hpp"
-#include "../../managed/ManagedArrays.hpp"
+#include <hksr/presentation/effects/EffectControl.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
 #include <variant>
 
 namespace hksr::api {

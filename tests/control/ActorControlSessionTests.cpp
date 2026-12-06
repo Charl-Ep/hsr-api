@@ -1,6 +1,6 @@
 #include <hksr/control/ActorControlSession.hpp>
-#include <hksr/control/ActorControlBindings.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/ActorControlBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <functional>
 #include <cmath>
 #include <limits>
@@ -13,7 +13,7 @@
 
 namespace {
 using namespace hksr;
-int info, world, controller_type, driver_type, model_type, head_name, look_type, next = 0;
+int info, world, controller_type, driver_type, model_type, head_name, look_type, transform_type, next = 0;
 struct Node {
     api::Position3 p;
     api::Rotation4 q;
@@ -25,6 +25,21 @@ struct Actor {
     void* target = nullptr;
     bool forbid_ground = false, navigation_only = false, navigation_ground = false;
 };
+bool no_controller = false;
+unsigned rot_writes = 0, pos_writes = 0, place_transform_calls = 0;
+void __fastcall MockSetRotation(Actor* target, const api::Rotation4* q, void*) {
+    ++rot_writes;
+    target->root.q = *q;
+}
+void __fastcall MockSetWorldPos(Actor* target, const api::Position3* p, void*) {
+    ++pos_writes;
+    target->root.p = *p;
+}
+void __fastcall MockPlaceTransform(Actor* target, const api::Position3* p, const api::Rotation4* q, void*) {
+    ++place_transform_calls;
+    target->root.p = *p;
+    target->root.q = *q;
+}
 Actor actor, other;
 Node anchor;
 struct BattleLook {
@@ -99,7 +114,9 @@ bool __fastcall Loaded(void*, void*) {
 }
 void* __fastcall Component(void* value, void* type, void*) {
     ++component_calls;
-    Check(type == &controller_type || type == &driver_type || type == &model_type);
+    Check(type == &controller_type || type == &driver_type || type == &model_type || type == &transform_type);
+    if (type == &controller_type && no_controller)
+        return nullptr;
     return value;
 }
 void* __fastcall GameObject(Actor* value, void*) {
@@ -210,6 +227,21 @@ bool __fastcall Automatic(Actor* value, void*) {
 void __fastcall SetAutomatic(Actor* value, bool enabled, void*) {
     value->automatic = enabled;
 }
+struct AutoGazeEvent {
+    void* driver = nullptr;
+    void* target = nullptr;
+    std::int32_t source = 0;
+    bool added = false;
+};
+std::vector<AutoGazeEvent> auto_gaze_events;
+void __fastcall AddAutoGaze(void* driver, void* target, std::int32_t source, void* attach_name, void*) {
+    Check(driver == &actor && attach_name == &head_name);
+    auto_gaze_events.push_back({driver, target, source, true});
+}
+void __fastcall RemoveAutoGaze(void* driver, void* target, std::int32_t source, bool force_refresh, void*) {
+    Check(driver == &actor && force_refresh);
+    auto_gaze_events.push_back({driver, target, source, false});
+}
 void __fastcall Follow(Actor* value, void* target, bool force, bool second, void* constraint, void*) {
     Check(force && !second && !constraint);
     value->target = target;
@@ -245,6 +277,8 @@ struct Objects : api::ManagedObjects {
             return {{true, 0}, &model_type};
         if (std::string(ns) == "RPG.Client" && std::string(name) == "LookAtIK")
             return {{true, 0}, &look_type};
+        if (std::string(ns) == "RPG.GameCore" && std::string(name) == "TransformComponent")
+            return {{true, 0}, &transform_type};
         Check(std::string(name) == "PKBOEALAKCM");
         return {{true, 0}, &driver_type};
     }
@@ -323,7 +357,7 @@ void TestActorControlSession() {
     frame.world = reinterpret_cast<api::GameWorld*>(&world);
     frame.disposing = {false, {true, 0}};
     auto token = api::TrackedEntities().Track(reinterpret_cast<api::GameEntity*>(&actor));
-    api::InstallMovementPlacement(b.actor_control);
+    api::BindMovementPlacement(b.actor_control);
     api::ActorControlSession controls(token, frame.world,
                                       {b.references, b.lifetime, b.entity, b.actor_control, b.placement});
     api::PlacementSnapshot fallback;
@@ -544,8 +578,14 @@ void TestActorControlSession() {
         Check(waiting->phase == api::ControlPhase::Waiting);
         session.Service(frame, services, reinterpret_cast<api::GameEntity*>(&other), true);
         Check(waiting->phase == api::ControlPhase::Returned);
+        Check(actor.target == &other.head);
+        const auto queued_pose = session.Place({4, 5, 6}, {0, 0, 0, 1}, false);
+        session.Service(frame, services, nullptr, false);
+        Check(queued_pose->phase == api::ControlPhase::Waiting && session.Status().placement_pending);
+        Check(session.Status().gaze == api::GazePhase::Automatic && !actor.target && actor.automatic);
         session.Service(frame, services, nullptr, true);
         Check(waiting->phase == api::ControlPhase::Returned);
+        Check(queued_pose->phase == api::ControlPhase::Running);
         Check(session.Close(frame) && roots.empty());
     }
     // Requests submitted during component lookup are a later batch. Cancel
@@ -756,6 +796,86 @@ void TestActorControlSession() {
         session.Service(frame, services, nullptr, true);
         Check(no_hook->phase == api::ControlPhase::Failed && !no_hook->detail.empty());
         Check(session.Close(frame) && roots.empty());
+    }
+    {
+        // Actor without movement controller:
+        // - SetFacing writes rotation only, never touches position or placement_pending.
+        // - Explicit Place applies transform directly and transitions to Applied.
+        no_controller = true;
+        rot_writes = pos_writes = place_transform_calls = 0;
+        actor.root.p = {10.f, 1.f, 20.f};
+        actor.root.q = {0.f, 0.f, 0.f, 1.f};
+        auto ind = b.actor_control;
+        ind.place_transform = M(MockPlaceTransform);
+        ind.set_rotation = M(MockSetRotation);
+        ind.set_world_pos = M(MockSetWorldPos);
+        api::ActorControlSession session(token, frame.world,
+                                         {b.references, b.lifetime, b.entity, ind, b.placement});
+        session.Service(frame, services, nullptr, true);
+        // Simulate root motion having advanced actor position before facing write
+        actor.root.p = {10.5f, 1.f, 20.5f};
+        session.SetFacing({0.f, 0.7071f, 0.f, 0.7071f});
+        session.Service(frame, services, nullptr, true);
+        Check(rot_writes == 1 && pos_writes == 0 && place_transform_calls == 0);
+        Check(!session.Status().placement_pending && session.Status().placement == api::PlacementPhase::Idle);
+        Check(std::abs(actor.root.p.x - 10.5f) < 1e-4f && std::abs(actor.root.q.y - 0.7071f) < 1e-3f);
+
+        const auto placed = session.Place({15.f, 0.f, 25.f}, {0.f, 0.f, 0.f, 1.f}, false, true);
+        session.Service(frame, services, nullptr, true);
+        Check(placed->phase == api::ControlPhase::Returned && place_transform_calls == 1);
+        Check(session.Status().placement == api::PlacementPhase::Applied && std::abs(actor.root.p.x - 15.f) < 1e-4f);
+        Check(session.Close(frame) && roots.empty());
+        no_controller = false;
+    }
+    {
+        // Native automatic gaze candidate offers: idempotent add, source upgrade (Trigger -> Dialog),
+        // target switch, coexistence with manual gaze pause/restore, symmetric removal on !ready/Close.
+        auto_gaze_events.clear();
+        auto with_auto = b.actor_control;
+        with_auto.add_look_candidate = M(AddAutoGaze);
+        with_auto.remove_look_candidate = M(RemoveAutoGaze);
+        Actor second_target;
+        auto* t1 = reinterpret_cast<api::GameEntity*>(&other);
+        auto* t2 = reinterpret_cast<api::GameEntity*>(&second_target);
+
+        api::ActorControlSession session(token, frame.world,
+                                         {b.references, b.lifetime, b.entity, with_auto, b.placement});
+        // 1. Register Trigger candidate (idempotent across repeated ticks).
+        session.OfferAutoGaze(t1, api::AutoGazeSource::Trigger);
+        session.Service(frame, services, nullptr, true);
+        session.Service(frame, services, nullptr, true);
+        Check(auto_gaze_events.size() == 1 && auto_gaze_events.back().added &&
+              auto_gaze_events.back().target == t1 && auto_gaze_events.back().source == 1);
+
+        // 2. Upgrade source Trigger -> Dialog removes Trigger then adds Dialog.
+        session.OfferAutoGaze(t1, api::AutoGazeSource::Dialog);
+        session.Service(frame, services, nullptr, true);
+        Check(auto_gaze_events.size() == 3 && !auto_gaze_events[1].added && auto_gaze_events[1].source == 1 &&
+              auto_gaze_events[2].added && auto_gaze_events[2].source == 3);
+
+        // 3. Switch player entity removes old target and registers new target.
+        session.OfferAutoGaze(t2, api::AutoGazeSource::Trigger);
+        session.Service(frame, services, nullptr, true);
+        Check(auto_gaze_events.size() == 5 && !auto_gaze_events[3].added && auto_gaze_events[3].target == t1 &&
+              auto_gaze_events[4].added && auto_gaze_events[4].target == t2 && auto_gaze_events[4].source == 1);
+
+        // 4. Manual gaze pauses/restores driver without duplicating or dropping candidate.
+        session.Look({api::GazeMode::Disabled, {}, 0});
+        session.Service(frame, services, nullptr, true);
+        Check(!actor.automatic && auto_gaze_events.size() == 5);
+        session.Look({api::GazeMode::Automatic, {}, 0});
+        session.Service(frame, services, nullptr, true);
+        Check(actor.automatic && auto_gaze_events.size() == 5);
+
+        // 5. Presentation unready (!ready) symmetrically withdraws candidate; ready re-registers.
+        session.Service(frame, services, nullptr, false);
+        Check(auto_gaze_events.size() == 6 && !auto_gaze_events[5].added && auto_gaze_events[5].target == t2);
+        session.Service(frame, services, nullptr, true);
+        Check(auto_gaze_events.size() == 7 && auto_gaze_events[6].added && auto_gaze_events[6].target == t2);
+
+        // 6. Close symmetrically withdraws any remaining candidate.
+        Check(session.Close(frame) && roots.empty());
+        Check(auto_gaze_events.size() == 8 && !auto_gaze_events[7].added && auto_gaze_events[7].target == t2);
     }
     api::TrackedEntities().Disposed(token);
     api::TrackedEntities().Forget(token);

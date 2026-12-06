@@ -124,7 +124,7 @@ class TimelineOwnership {
             return TimelineWatch::StaleObservation;
         const auto* entry = Find(ticket);
         // Includes reuse by the SAME owner; a task must not inherit a later
-        // playback just because a pooled EBMM/Director address is unchanged.
+        // playback just because a pooled record/Director address is unchanged.
         if (!entry || !(entry->owner == caller) || entry->returned || entry->incomplete)
             return TimelineWatch::Finished;
         if (entry->ticket.playback != row.playback)
@@ -133,7 +133,7 @@ class TimelineOwnership {
             return TimelineWatch::Finished;
         return TimelineWatch::Current;
     }
-    // Equivalent choice order to the audited ordinary IODNDPEJOFF branch,
+    // Equivalent choice order to the audited resource lookup branch,
     // AFTER caller visibility: first Playing, otherwise last Paused/Stopped.
     // The adapter supplies actual official list order and normalized resource.
     // Empty text is a valid string here; a null managed string is not modeled.

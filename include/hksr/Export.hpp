@@ -1,5 +1,5 @@
 #pragma once
-#include "Interface.hpp"
+#include <hksr/Interface.hpp>
 #if defined(HKSR_API_BUILD)
 #define HKSR_API __declspec(dllexport)
 #else

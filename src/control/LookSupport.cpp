@@ -16,7 +16,7 @@ void Require(bool value, const char* message) {
 }
 struct LookSupport::State {
     State(ReferenceMethods refs, UnityLifetimeMethods lifetime)
-        : roots_(refs), leases_(refs), native_(lifetime, refs), lifetime_(lifetime) {}
+        : roots_(refs), leases_(refs), references_(refs), lifetime_(lifetime) {}
     void Prepare(LookSupportServices, void*, const std::string&);
     bool SettleFailure();
     LookSupportResult Close();
@@ -32,7 +32,8 @@ struct LookSupport::State {
     Nodes ReadNodes(LookSupportServices services, void* root, void* transform_type);
     ManagedRoots roots_;
     AssetLeases leases_;
-    OwnedUnityObjects native_;
+    std::optional<OwnedUnityObjects> native_;
+    ReferenceMethods references_;
     UnityLifetimeMethods lifetime_;
     std::optional<SceneObjects> scene_;
     std::optional<ManagedArrays> arrays_;
@@ -164,13 +165,14 @@ void LookSupport::State::Prepare(LookSupportServices s, void* art, const std::st
         // component cannot silently overlap another private component.
         Require(Components(art_, creation_type_).empty(), "LookAt component already exists on private Art");
         auto* text = Keep(s.objects.NewStringUtf8(remapped.c_str()));
+        native_.emplace(lifetime_, references_);
         status_.add_attempted = true;
         status_.addition = s.config.Add(go, creation_type_);
         if (status_.addition.object)
-            created_.emplace(status_.addition.object, native_.Adopt(status_.addition.object));
+            created_.emplace(status_.addition.object, native_->Adopt(status_.addition.object));
         Require(status_.addition.call.returned && status_.addition.object,
                 "LookAt component creation outcome unresolved");
-        Require(native_.Status(created_.at(status_.addition.object)).root.ready, "created LookAt root unavailable");
+        Require(native_->Status(created_.at(status_.addition.object)).root.ready, "created LookAt root unavailable");
         status_.overwrite = s.config.Overwrite(text, status_.addition.object);
         Require(status_.overwrite.returned, "LookAt input write failed");
         const auto actual = detail::ComponentReferences(Text(s, s.config.Serialize(status_.addition.object)));
@@ -195,12 +197,12 @@ bool LookSupport::State::SettleFailure() {
             if (alive.value)
                 for (auto* value : Components(art_, creation_type_))
                     if (!created_.count(value))
-                        created_.emplace(value, native_.Adopt(value));
+                        created_.emplace(value, native_->Adopt(value));
             status_.rollback_observed = true;
         }
         bool dead = true;
         for (const auto& pair : created_)
-            if (!native_.Close(pair.second).native_destroyed)
+            if (!native_->Close(pair.second).native_destroyed)
                 dead = false;
         status_.rollback_settled = dead;
         return dead;
@@ -220,7 +222,7 @@ LookSupportResult LookSupport::State::Close() {
     for (const auto& pair : created_) {
         // Successful component belongs to the private Art/official lifecycle.
         // Never remove it merely because this C++ wrapper is closing.
-        const auto state = status_.rollback_needed ? native_.Close(pair.second) : native_.ObserveEnd(pair.second);
+        const auto state = status_.rollback_needed ? native_->Close(pair.second) : native_->ObserveEnd(pair.second);
         if (!state.complete)
             out.errors.push_back("LookAt component lifetime unresolved");
     }
@@ -236,6 +238,22 @@ LookSupportResult LookSupport::State::Close() {
     return out;
 }
 
+LookSupport::Factory LookSupport::Bind(MethodResolver& source) {
+    ReferenceMethods references;
+    try {
+        references = ResolveReferenceMethods(source);
+    } catch (const std::runtime_error&) {
+        references = ResolveGcMethods(source);
+    }
+    UnityLifetimeMethods lifetime;
+    try {
+        lifetime = ResolveUnityLifetimeMethods(source);
+    } catch (const std::runtime_error&) {
+        // Existing components only require inspection. Addition requires a
+        // native owner and its cleanup methods before the engine write.
+    }
+    return [references, lifetime] { return std::make_unique<LookSupport>(references, lifetime); };
+}
 LookSupport::LookSupport(ReferenceMethods refs, UnityLifetimeMethods lifetime) : state_(new State(refs, lifetime)) {}
 LookSupport::~LookSupport() {
     delete state_;

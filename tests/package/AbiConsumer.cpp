@@ -8,6 +8,7 @@
 #include <hksr/animation/ActorAnimationSession.hpp>
 #include <hksr/animation/AnimationResources.hpp>
 #include <hksr/unity/UnityAssetAccess.hpp>
+#include <hksr/unity/UnityObjectResources.hpp>
 #include <hksr/managed/ManagedArrays.hpp>
 #include <memory>
 
@@ -16,12 +17,14 @@ namespace api = hksr::api;
 // Built against the consumer package, not against provider binding tables.
 struct Capabilities {
     std::shared_ptr<const api::ModelServices> models;
+    std::shared_ptr<const api::UnityObjectResources> objects;
     api::MeshAccess mesh;
     api::ManagedArrays arrays;
     api::EntityAccess entities;
     api::PresentationContext::AnimationFactory animations;
     explicit Capabilities(const api::PresentationContext& context)
-        : models(context.Models()), mesh(context.Resources().Mesh()), arrays(context.Resources().Arrays()),
+        : models(context.Models()), objects(context.Resources().ObjectResources()),
+          mesh(context.Resources().Mesh()), arrays(context.Resources().Arrays()),
           entities(models->Entities()), animations(context.Animations()) {}
 };
 }
@@ -58,7 +61,7 @@ extern "C" __declspec(dllexport) bool ConsumerExercise(void* handle, api::Entity
         const auto entity = c.entities.Read(token.entity);
         if (!entity.loaded.read.returned || !entity.loaded.value)
             return false;
-        auto roots = c.models->CreateRoots();
+        auto roots = c.objects->CreateRoots();
         const auto id = roots->Keep(mesh);
         const bool retained = roots->Status(id).ready && roots->Target(id).object == mesh;
         const bool released = roots->Release(id).complete;

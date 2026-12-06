@@ -8,7 +8,8 @@ namespace hksr::api {
 struct ModelProfileRequest::State {
     State(EntityToken owner, GameWorld* world, std::unique_ptr<ModelProfileInputs> inputs, ReferenceMethods refs,
           ModelRequestServices services);
-    void Submit(const WorldFrame& frame, CharacterModelComponent* current_model, ModelDestination destination);
+    void Submit(const WorldFrame& frame, CharacterModelComponent* current_model, ModelDestination destination,
+                bool ignore_inherited_weapon_hiding);
     void Observe(const WorldFrame& frame, CharacterModelComponent* current_model, bool require_animator);
     // Use the current model's actual event component and consumer declarations,
     // not those captured before model callbacks reset its event inputs.
@@ -123,7 +124,7 @@ bool ModelProfileRequest::State::CancelOperation() {
     return true;
 }
 void ModelProfileRequest::State::Submit(const WorldFrame& frame, CharacterModelComponent* model,
-                                        ModelDestination destination) {
+                                        ModelDestination destination, bool ignore_inherited_weapon_hiding) {
     OperationSpan timing("sdk.model.submit");
     if (!Current(frame, model) || !CancelOperation())
         return;
@@ -151,7 +152,7 @@ void ModelProfileRequest::State::Submit(const WorldFrame& frame, CharacterModelC
     try {
         const auto& input = Selected();
         void* resolved = nullptr;
-        if (visibility_ && !visibility_->Select(owner_, model, destination == ModelDestination::Alternate))
+        if (visibility_ && !visibility_->Select(owner_, model, ignore_inherited_weapon_hiding))
             throw std::runtime_error(visibility_->Error());
         status_.resolution = services_.profile.CanChange(model, input.model_path, &resolved);
         if (!status_.resolution.call.returned)
@@ -382,8 +383,8 @@ const ModelRequestStatus& ModelProfileRequest::Status() const {
     return state_->status_;
 }
 void ModelProfileRequest::Submit(const WorldFrame& frame, CharacterModelComponent* model,
-                                 ModelDestination destination) {
-    state_->Submit(frame, model, destination);
+                                 ModelDestination destination, bool ignore_inherited_weapon_hiding) {
+    state_->Submit(frame, model, destination, ignore_inherited_weapon_hiding);
 }
 void ModelProfileRequest::Observe(const WorldFrame& frame, CharacterModelComponent* model, bool require_animator) {
     state_->Observe(frame, model, require_animator);

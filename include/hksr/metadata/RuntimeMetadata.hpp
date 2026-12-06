@@ -1,7 +1,7 @@
 #pragma once
-#include "MetadataResolver.hpp"
-#include "../managed/References.hpp"
-#include "../managed/ManagedObjects.hpp"
+#include <hksr/metadata/MetadataResolver.hpp>
+#include <hksr/managed/References.hpp>
+#include <hksr/managed/ManagedObjects.hpp>
 #include <memory>
 
 namespace hksr::api {
@@ -119,11 +119,12 @@ class HKSR_API RuntimeMetadata final : public MethodResolver,
     DeclaredType ReadType(const char* name_space, const char* name);
     std::vector<DeclaredField> ReadFields(const char* name_space, const char* name, bool include_parents = true);
     std::size_t TypeCount() const;
-    // Copies names from the already captured domain inventory. No method/field
-    // traversal, game calls, or new assembly scan; duplicate names are retained.
+    // Explicit full-inventory queries discover the domain once per provider.
+    // Named queries use the official lookup and a provider-local result cache.
+    // Duplicate names are retained; these queries do not expand methods/fields.
     std::vector<RuntimeTypeName> TypeNames() const;
-    // Indexes refer to this provider's captured domain inventory, including
-    // duplicate display names. No new assembly scan or target method execution.
+    // Indexes refer to this provider's full domain inventory, including duplicate
+    // display names. The first inventory query discovers it; later ones reuse it.
     RuntimeCodeEntries ReadCodeEntries(std::size_t type_index) const;
     DeclaredType ReadTypeAt(std::size_t type_index);
     RuntimeType TypeAt(std::size_t type_index);

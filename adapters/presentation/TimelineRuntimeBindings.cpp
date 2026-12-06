@@ -1,4 +1,5 @@
 #include "TimelineRuntimeBindings.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <stdexcept>
 namespace hksr::api::detail {
@@ -73,8 +74,7 @@ TimelineReflectedField ResolveCommonTimelineManager(MethodResolver& methods, Obj
     TimelineReflectedField out;
     auto* type = retain(objects.ManagedType("RPG.Client", "GlobalVars"));
     auto* name = retain(objects.NewStringUtf8("s_TimelineManager"));
-    const auto get = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                     {"System.String", "System.Reflection.BindingFlags"});
+    const auto get = hksr::api::detail::ResolveReflectionFieldLookup(methods);
     ObjectResult result;
     result.call = native::Call(get, &result.object, type, name, 56);
     auto* field = retain(result);
@@ -129,8 +129,7 @@ TimelineReflectedField ResolveTimelineRegistryField(MethodResolver& methods, Obj
     TimelineReflectedField out;
     auto* type = retain(objects.ManagedType("", "HPPNAAGGAMP"));
     auto* name = retain(objects.NewStringUtf8(role == TimelineRegistryField::History ? "DFNAOFNEBHC" : "MKDJOLKJJON"));
-    const auto getter = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                        {"System.String", "System.Reflection.BindingFlags"});
+    const auto getter = hksr::api::detail::ResolveReflectionFieldLookup(methods);
     ObjectResult result;
     result.call = native::Call(getter, &result.object, type, name, 54);
     auto* field = retain(result);
@@ -186,8 +185,7 @@ TimelineReflectedField ResolveTimelineWaitField(MethodResolver& methods, ObjectM
                                                 const TimelineRetain& retain) {
     const auto type = retain(objects.ManagedType("", wait_types.at(index)));
     auto* name = retain(objects.NewStringUtf8("BMHGECJDFGN"));
-    const auto getter = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                        {"System.String", "System.Reflection.BindingFlags"});
+    const auto getter = hksr::api::detail::ResolveReflectionFieldLookup(methods);
     ObjectResult value;
     value.call = native::Call(getter, &value.object, type, name, 54);
     auto* field = retain(value);

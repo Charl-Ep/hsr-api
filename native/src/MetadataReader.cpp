@@ -1,4 +1,5 @@
 #include <hksr/native/MetadataReader.hpp>
+#include "runtime/DiagnosticTrace.hpp"
 #include <Windows.h>
 #include <cstring>
 #include <stdexcept>
@@ -130,6 +131,7 @@ std::string NativeMetadataReader::TypeName(void* type) const {
 }
 
 TypeObservations NativeMetadataReader::ObserveTypes() const {
+    DiagnosticScope trace("metadata.types.enumerate");
     const auto& api = connection_.functions;
     TypeObservations result;
     try {
@@ -161,13 +163,20 @@ TypeObservations NativeMetadataReader::ObserveTypes() const {
         }
         std::unordered_set<void*> seen;
         for (std::size_t a = 0; a < assembly_count; ++a) {
+            DiagnosticScope image_trace("metadata.image.enumerate", "assembly=" + std::to_string(a));
+            std::uint64_t max_class_us = 0;
+            std::size_t slowest_class = 0;
+            const auto before = result.types.size(), errors_before = result.errors.size();
             try {
                 void* assembly = nullptr;
                 if (!assemblies || !CopyMemoryChecked(&assembly, assemblies + a, sizeof(assembly)))
                     throw std::runtime_error("assembly list read failed");
                 void* image = Read<void*>(api.assembly_get_image, "assembly_get_image failed", assembly);
                 const auto count = Read<std::size_t>(api.image_class_count, "image_class_count failed", image);
+                image_trace.Detail("assembly=" + std::to_string(a) + " declared=" + std::to_string(count));
                 for (std::size_t i = 0; i < count; ++i) {
+                    const auto start = trace.Active() ? std::chrono::steady_clock::now()
+                                                      : std::chrono::steady_clock::time_point{};
                     try {
                         void* type = Read<void*>(api.image_get_class, "image_get_class failed", image, i);
                         if (!type)
@@ -182,7 +191,18 @@ TypeObservations NativeMetadataReader::ObserveTypes() const {
                         result.errors.push_back("assembly[" + std::to_string(a) + "].class[" + std::to_string(i) +
                                                 "]: " + e.what());
                     }
+                    const auto elapsed = trace.Active() ? static_cast<std::uint64_t>(
+                        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()) : 0;
+                    if (elapsed > max_class_us) {
+                        max_class_us = elapsed;
+                        slowest_class = i;
+                    }
                 }
+                image_trace.Detail("assembly=" + std::to_string(a) + " declared=" + std::to_string(count) +
+                                   " types=" + std::to_string(result.types.size() - before) +
+                                   " errors=" + std::to_string(result.errors.size() - errors_before) +
+                                   " max_class_us=" + std::to_string(max_class_us) +
+                                   " slowest_class=" + std::to_string(slowest_class));
             } catch (const std::exception& e) {
                 result.errors.push_back("assembly[" + std::to_string(a) + "]: " + e.what());
             }
@@ -190,7 +210,56 @@ TypeObservations NativeMetadataReader::ObserveTypes() const {
     } catch (const std::exception& e) {
         result.errors.push_back(e.what());
     }
+    trace.Detail("types=" + std::to_string(result.types.size()) + " errors=" + std::to_string(result.errors.size()));
     return result;
+}
+NativeType NativeMetadataReader::FindType(MetadataTypeLookup lookup, const char* space, const char* name) const {
+    DiagnosticScope trace("metadata.type.lookup", std::string(space) + "." + name);
+    if (!lookup.class_from_name)
+        throw std::runtime_error("native named type lookup is unavailable");
+    const auto& api = connection_.functions;
+    void* domain = Read<void*>(api.domain_get, "domain_get failed");
+    if (!domain)
+        throw std::runtime_error("engine domain is not available yet");
+    std::size_t count = 0;
+    auto** assemblies = Read<void**>(api.domain_get_assemblies, "domain_get_assemblies failed", domain, &count);
+    if (count > (std::numeric_limits<std::size_t>::max)() / sizeof(void*))
+        throw std::runtime_error("assembly list byte size overflows");
+    const auto base = reinterpret_cast<std::uintptr_t>(assemblies);
+    if (count * sizeof(void*) > (std::numeric_limits<std::uintptr_t>::max)() - base)
+        throw std::runtime_error("assembly list address overflows");
+    std::optional<NativeType> selected;
+    std::size_t errors = 0;
+    std::uint64_t max_image_us = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        void* klass = nullptr;
+        void* image = nullptr;
+        const auto start = std::chrono::steady_clock::now();
+        try {
+            void* assembly = nullptr;
+            if (!CopyMemoryChecked(&assembly, reinterpret_cast<void*>(base + i * sizeof(void*)), sizeof(assembly)))
+                throw std::runtime_error("assembly entry unreadable");
+            image = Read<void*>(api.assembly_get_image, "assembly_get_image failed", assembly);
+            if (!image)
+                continue;
+            klass = Read<void*>(lookup.class_from_name, "class_from_name failed", image, space, name);
+        } catch (const std::exception&) {
+            ++errors;
+        }
+        const auto elapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - start).count());
+        max_image_us = (std::max)(max_image_us, elapsed);
+        if (!klass)
+            continue;
+        if (selected && selected->type != klass)
+            throw std::runtime_error(std::string("named type is ambiguous across images: ") + space + "." + name);
+        selected = NativeType{space, name, klass, image};
+    }
+    trace.Detail(std::string(space) + "." + name + " images=" + std::to_string(count) +
+                 " image_errors=" + std::to_string(errors) + " max_image_us=" + std::to_string(max_image_us));
+    if (!selected)
+        throw std::runtime_error(std::string("named type not found: ") + space + "." + name);
+    return *selected;
 }
 std::vector<NativeType> NativeMetadataReader::ReadTypes() const {
     auto result = ObserveTypes();
@@ -216,6 +285,7 @@ NativeType NativeMetadataReader::FromTypeDescriptor(void* descriptor) const {
     return DescribeType(Read<void*>(connection_.functions.class_from_type, "class_from_type failed", descriptor));
 }
 FieldObservations NativeMetadataReader::ObserveFields(const NativeType& type) const {
+    DiagnosticScope trace("metadata.fields.read", type.name_space + "." + type.name);
     FieldObservations result;
     const auto& api = connection_.functions;
     void* iterator = nullptr;
@@ -253,10 +323,13 @@ FieldObservations NativeMetadataReader::ObserveFields(const NativeType& type) co
         }
         result.fields.push_back(std::move(row));
     }
+    trace.Detail(type.name_space + "." + type.name + " fields=" + std::to_string(result.fields.size()) +
+                 " iteration_error=" + result.iteration_error);
     return result;
 }
 
 MethodObservations NativeMetadataReader::ObserveMethods(const NativeType& type) const {
+    DiagnosticScope trace("metadata.methods.read", type.name_space + "." + type.name);
     const auto& api = connection_.functions;
     MethodObservations result;
     void* iterator = nullptr;
@@ -290,6 +363,8 @@ MethodObservations NativeMetadataReader::ObserveMethods(const NativeType& type) 
         }
         result.methods.push_back(std::move(row));
     }
+    trace.Detail(type.name_space + "." + type.name + " methods=" + std::to_string(result.methods.size()) +
+                 " iteration_error=" + result.iteration_error);
     return result;
 }
 
@@ -371,40 +446,24 @@ DeclaredType NativeMetadataReader::ReadMethods(const NativeType& type) const {
     return result;
 }
 
-std::vector<DeclaredField> NativeMetadataReader::ReadFields(const NativeType& type, bool include_parents) const {
-    const auto& api = connection_.functions;
+std::vector<DeclaredField> NativeMetadataReader::ReadFields(const NativeType& type, bool include_parents,
+    const std::function<FieldObservations(const NativeType&)>& observe) const {
     std::vector<DeclaredField> fields;
     std::unordered_set<void*> classes;
-    void* current = type.type;
-    while (current) {
-        if (!classes.insert(current).second)
+    auto current = type;
+    while (current.type) {
+        if (!classes.insert(current.type).second)
             throw std::runtime_error("metadata parent chain contains a cycle");
-        const auto space =
-            CopyNativeString(Read<const char*>(api.class_get_namespace, "class_get_namespace failed", current));
-        const auto owner = CopyNativeString(Read<const char*>(api.class_get_name, "class_get_name failed", current));
-        void* iterator = nullptr;
-        std::unordered_set<void*> seen;
-        while (true) {
-            auto* field = Read<void*>(api.class_get_fields, "class_get_fields failed", current, &iterator);
-            if (!field)
-                break;
-            if (!seen.insert(field).second)
-                throw std::runtime_error("field iterator repeated a field");
-            const auto name = CopyNativeString(Read<const char*>(api.field_get_name, "field_get_name failed", field));
-            const auto field_type = TypeName(Read<void*>(api.field_get_type, "field_get_type failed", field));
-            const auto offset = Read<std::size_t>(api.field_get_offset, "field_get_offset failed", field);
-            DeclaredField declaration{space, owner, name, field_type, offset};
-            if (api.field_get_flags) {
-                declaration.flags = Read<std::uint32_t>(api.field_get_flags, "field_get_flags failed", field);
-                declaration.flags_observed = true;
-            }
-            fields.push_back(std::move(declaration));
+        const auto observed = observe ? observe(current) : ObserveFields(current);
+        if (!observed.iteration_error.empty()) throw std::runtime_error(observed.iteration_error);
+        for (const auto& row : observed.fields) {
+            if (!row.error.empty()) throw std::runtime_error(row.error);
+            fields.push_back(row.declaration);
         }
-        if (!include_parents)
-            break;
-        // Retained table ABI was called with an unused iterator argument.
-        current = Read<void*>(api.class_get_parent, "class_get_parent failed", current, static_cast<void*>(nullptr));
+        if (!include_parents) break;
+        current = ParentType(current);
     }
     return fields;
 }
 }
+

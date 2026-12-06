@@ -230,8 +230,9 @@ CharacterSkinCatalog CharacterSkinFactory::Read(MethodResolver& methods, ObjectM
     std::vector<std::string> display_errors;
     access.Table(rows, "AvatarSkinExcelTable", "RPG.GameCore.AvatarSkinRow", [&](void* row, const auto& fields) {
         CharacterSkinRow out;
-        out.skin_id = catalog_detail::Read<std::uint32_t>(row, Field(fields, "ID", "System.UInt32"));
-        out.avatar_id = catalog_detail::Read<std::uint32_t>(row, Field(fields, "AvatarID", "System.UInt32"));
+        out.skin_id = catalog_detail::Read<std::uint32_t>(row, catalog_detail::Field(fields, "ID", "System.UInt32"));
+        out.avatar_id =
+            catalog_detail::Read<std::uint32_t>(row, catalog_detail::Field(fields, "AvatarID", "System.UInt32"));
         try {
             out.name = display.SkinName(out.skin_id);
         } catch (const std::exception& error) {

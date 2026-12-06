@@ -2,6 +2,7 @@
 #include "../../src/presentation/timeline/TimelineGraphAccess.hpp"
 #include "../../src/presentation/timeline/TimelineEnvironment.hpp"
 #include <hksr/managed/ManagedLists.hpp>
+#include <hksr/presentation/timeline/TimelineAsset.hpp>
 #include <array>
 
 namespace hksr::api::detail {
@@ -17,6 +18,7 @@ struct TimelineAssetBindings {
 TimelineAssetBindings ResolveTimelineAssetBindings(MethodResolver&);
 ObjectResult ResolveTimelineAssetType(ManagedObjects&);
 bool IsTimelineAsset(const DeclaredType&);
+TimelineTrackKind ClassifyTimelineTrack(const DeclaredType&);
 ReferenceListMethods ResolveTimelineTrackList(const DeclaredType&);
 std::array<Method, 3> ResolveTimelineEnvironmentEntries(MethodResolver&, TimelineEnvironmentKind);
 }

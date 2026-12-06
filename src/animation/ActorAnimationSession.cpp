@@ -5,6 +5,8 @@
 #include <hksr/model/ProfileInputs.hpp>
 #include <hksr/entity/EntityAccess.hpp>
 #include <hksr/entity/LifecycleHooks.hpp>
+#include "IndependentClips.hpp"
+#include <stdexcept>
 #include <utility>
 
 namespace hksr::api {
@@ -16,6 +18,8 @@ struct ActorAnimationSession::State {
     ProfileInputs inputs;
     AnimationResources resources;
     ParameterWriter parameters;
+    std::function<std::unique_ptr<detail::IndependentClips>()> create_clips;
+    std::unique_ptr<detail::IndependentClips> clips;
     bool closed = false;
     struct Spatial {
         HitGeometry geometry;
@@ -127,6 +131,37 @@ AnimationResources& ActorAnimationSession::Resources() {
 void ActorAnimationSession::BindParameters(ParameterWriter writer) {
     state_->parameters = std::move(writer);
 }
+void ActorAnimationSession::BindClips(std::function<std::unique_ptr<detail::IndependentClips>()> factory) {
+    state_->create_clips = std::move(factory);
+}
+void ActorAnimationSession::PlayClips(void* animator, const std::string& start, const std::string& loop,
+                                      std::optional<bool> apply_root_motion, std::optional<bool> loop_override,
+                                      float blend_in_seconds) {
+    auto& s = *state_;
+    if (!s.Live() || !animator || !s.create_clips)
+        throw std::runtime_error("independent clip executor unavailable");
+    if (!s.clips)
+        s.clips = s.create_clips();
+    s.clips->Play(animator, start, loop, apply_root_motion, loop_override, blend_in_seconds);
+}
+ClipPlaybackSample ActorAnimationSession::AdvanceClips(void* animator, double rate) {
+    auto& s = *state_;
+    return s.clips ? s.clips->Service(s.Live() ? animator : nullptr, rate) : ClipPlaybackSample{};
+}
+ClipPlaybackSample ActorAnimationSession::BlendClips(float weight, bool retire_start) {
+    auto& s = *state_;
+    if (!s.Live() || !s.clips)
+        throw std::runtime_error("independent clip executor unavailable");
+    return s.clips->Blend(weight, retire_start);
+}
+void ActorAnimationSession::StopClips() {
+    StopClips(0.f);
+}
+void ActorAnimationSession::StopClips(float fade_out_seconds) {
+    auto& s = *state_;
+    if (s.clips)
+        s.clips->Stop(fade_out_seconds);
+}
 AnimationParameterResult ActorAnimationSession::SetParameter(GameWorld* world, const AnimationParameter& value,
                                                              AnimationParameterPropagation propagation) {
     if (!state_->Live() || !state_->parameters)
@@ -175,6 +210,9 @@ Observed<HitEffectPlacement> ActorAnimationSession::ReadHitEffectPlacement(
 }
 bool ActorAnimationSession::Close() {
     state_->closed = true;
+    if (state_->clips && !state_->clips->Close())
+        return false;
+    state_->clips.reset();
     return state_->resources.Close();
 }
 } // namespace hksr::api

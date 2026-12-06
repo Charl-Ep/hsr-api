@@ -2,6 +2,7 @@
 #include "../../../adapters/presentation/AnimationHookBridge.hpp"
 #include "../../../adapters/presentation/AnimationExecutionCalls.hpp"
 #include "../../platform/NativeHooks.hpp"
+#include "../../runtime/RuntimeExtensions.hpp"
 #include "../../../adapters/presentation/AnimationExecutionBindings.hpp"
 #include <map>
 #include <mutex>
@@ -49,6 +50,7 @@ void Dispose(void* record, void* metadata) {
 EventRecordToken TrackEventRecord(void* record) {
     if (!record)
         throw std::invalid_argument("event record is null");
+    hooks.RequireReady();
     std::lock_guard<std::mutex> lock(mutex);
     if (entries.count(record))
         throw std::logic_error("event record already tracked");
@@ -69,12 +71,14 @@ void ForgetEventRecord(EventRecordToken token) {
     if (found != entries.end() && found->second.token.generation == token.generation)
         entries.erase(found);
 }
-void InstallEventRecordLifetime(MethodResolver& resolver) {
+void BindEventRecordLifetime(MethodResolver& resolver) {
+    detail::RegisterCapabilityProbe(detail::RuntimeCapabilitySlot::EventRecordLifetime, EventRecordLifetimeReady);
     const auto dispose = detail::ResolveAnimationRecordDisposal(resolver);
-    hooks.Install({{"animation event record disposal", dispose.code,
+    hooks.Bind({{"animation event record disposal", dispose.code,
                     reinterpret_cast<void*>(&detail::AnimationObjectEntry<&Dispose>)}});
 }
 void RemoveEventRecordLifetimeAtQuiescentPoint() {
     hooks.Remove();
 }
+bool EventRecordLifetimeReady() { return hooks.Ready(); }
 }

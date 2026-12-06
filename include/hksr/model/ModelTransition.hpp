@@ -1,7 +1,7 @@
 #pragma once
-#include "../animation/ControllerBinding.hpp"
+#include <hksr/animation/ControllerBinding.hpp>
 #include <hksr/model/ModelAccess.hpp>
-#include "ModelProfileRequest.hpp"
+#include <hksr/model/ModelProfileRequest.hpp>
 #include <optional>
 
 namespace hksr::api {
@@ -18,6 +18,7 @@ struct ModelTransitionPlan {
     ModelDestination destination = ModelDestination::Baseline;
     std::optional<ControllerSource> controller;
     bool reload = true, require_animator = true, initialize = false;
+    bool ignore_inherited_weapon_hiding = false;
 };
 enum class InitialOutputPhase { Pending, Returned, Absent, Failed };
 struct InitialOutput {

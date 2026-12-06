@@ -1,7 +1,7 @@
 #pragma once
-#include "SoundAccess.hpp"
-#include "SoundCallbacks.hpp"
-#include "SoundTracking.hpp"
+#include <hksr/presentation/audio/SoundAccess.hpp>
+#include <hksr/presentation/audio/SoundCallbacks.hpp>
+#include <hksr/presentation/audio/SoundTracking.hpp>
 #include <memory>
 #include <string>
 
@@ -39,6 +39,7 @@ class HKSR_API OwnedSoundRequest {
     OwnedSoundRequest& operator=(const OwnedSoundRequest&) = delete;
     void Start(void* manager, void* event_name, void* emitter);
     void Cancel(); // owner-thread, data-only
+    void Cancel(int fade_ms);
     void Service(bool owner_current = true);
     const SoundRequestStatus& Status() const;
 

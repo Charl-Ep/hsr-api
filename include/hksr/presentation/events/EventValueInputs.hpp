@@ -1,5 +1,5 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <functional>
 
 namespace hksr::api {

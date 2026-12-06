@@ -1,7 +1,7 @@
 #pragma once
-#include "EffectControl.hpp"
-#include "EffectAnimatorParameters.hpp"
-#include "../../managed/ManagedArrays.hpp"
+#include <hksr/presentation/effects/EffectControl.hpp>
+#include <hksr/presentation/effects/EffectAnimatorParameters.hpp>
+#include <hksr/managed/ManagedArrays.hpp>
 
 namespace hksr::api {
 struct EffectRemovalOptions {

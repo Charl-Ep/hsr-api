@@ -66,7 +66,7 @@ int main() try {
     a.reset();
     Check(!b->clients.CameraPresentations(Origin(1)), "retired source lost visibility preference");
     auto c = slot.Acquire(create);
-    const auto cc = c->clients.Add({}, [&](const auto&) { ++log_c; });
+    const auto cc = c->clients.Add({false, true}, [&](const auto&) { ++log_c; });
     c->clients.Remember(cc, Origin(3));
     c->clients.Remember(cc, Origin(1, 2));
     Check(!c->clients.Owns(ca, Origin(1)) && !c->clients.Owns(cc, Origin(1)) && c->clients.Owns(cc, Origin(1, 2)),

@@ -1,5 +1,6 @@
 #pragma once
 #include "AttachmentFields.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/presentation/attachments/AttachmentScale.hpp>
 #include <functional>
 
@@ -67,8 +68,7 @@ inline AttachmentScaleReflectedField ResolveAttachmentScaleField(MethodResolver&
     auto* managed_type = keep(objects.ManagedType(space, type));
     auto* managed_name = keep(objects.NewStringUtf8(name));
     ObjectResult result;
-    result.call = native::Call(methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                               {"System.String", "System.Reflection.BindingFlags"}),
+    result.call = native::Call(hksr::api::detail::ResolveReflectionFieldLookup(methods),
                                &result.object, managed_type, managed_name, 54);
     auto* field = keep(result);
     const auto actual = metadata.ReadObjectType(field);

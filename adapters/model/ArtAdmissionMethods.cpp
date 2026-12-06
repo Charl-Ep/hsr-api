@@ -25,16 +25,4 @@ ArtAdmissionMethods ResolveArtAdmissionMethods(MethodResolver& source, const std
         out.binding_errors.push_back("CharacterModelComponent._ArtAssetPath missing or ambiguous");
     return out;
 }
-VisualObjectMethods ResolveVisualObjectMethods(MethodResolver& source) {
-    detail::ResolveBatch b(source);
-    VisualObjectMethods out{b.Resolve("UnityEngine", "GameObject", ".ctor", "System.Void", {}),
-                            b.Resolve("UnityEngine", "GameObject", "SetActive", "System.Void", {"System.Boolean"}),
-                            b.Resolve("UnityEngine", "Object", "Instantiate", "UnityEngine.Object",
-                                      {"UnityEngine.Object", "UnityEngine.Transform", "System.Boolean"},
-                                      MethodKind::Static),
-                            b.Resolve("UnityEngine", "Component", "get_gameObject", "UnityEngine.GameObject", {}),
-                            b.Resolve("UnityEngine", "Transform", "get_childCount", "System.Int32", {})};
-    out.binding_errors = b.Errors();
-    return out;
-}
 }

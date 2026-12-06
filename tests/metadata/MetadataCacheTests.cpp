@@ -1,4 +1,3 @@
-#include <hksr/Interface.hpp>
 #include "../../src/metadata/MetadataCache.hpp"
 #include <future>
 #include <iostream>

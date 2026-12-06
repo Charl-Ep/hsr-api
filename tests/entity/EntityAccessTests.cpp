@@ -88,5 +88,6 @@ void TestEntityAccess() {
     const auto retirement =
         EntityAccess(absent).RequestRetirement(reinterpret_cast<GameWorld*>(1), reinterpret_cast<GameEntity*>(2));
     Check(!retirement.request_attempted && !retirement.set_immediate.returned);
+
     std::cout << "Entity/model boundary tests passed: independent results and distinct root/Art/Animator.\n";
 }

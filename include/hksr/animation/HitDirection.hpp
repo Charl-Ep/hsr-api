@@ -1,6 +1,6 @@
 #pragma once
 #include <hksr/math/SpatialTypes.hpp>
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstddef>
 #include <string>
 #include <vector>

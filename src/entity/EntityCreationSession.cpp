@@ -2,7 +2,6 @@
 #include <hksr/runtime/OperationTrace.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <hksr/native/MetadataReader.hpp>
-#include <hksr/animation/ActorEmotion.hpp>
 #include "../model/ActorInputPolicy.hpp"
 #include <hksr/runtime/RuntimeHost.hpp>
 #include <algorithm>
@@ -11,6 +10,7 @@
 #include "PartnerEventCleanup.hpp"
 #include "../../adapters/entity/PartnerEventBindings.hpp"
 #include "../../adapters/entity/EntityRuntimeBindings.hpp"
+#include "../../adapters/entity/LifecycleHookBridge.hpp"
 
 namespace hksr::api {
 struct EntityCreationSession::State {
@@ -19,14 +19,14 @@ struct EntityCreationSession::State {
     Method story_factory;
     Method partner_factory;
     ManagedObjects* objects;
+    RuntimeMetadata* metadata = nullptr;
     bool story = false;
     bool constructing = false;
     bool creation_active = false;
-    std::unique_ptr<ActorEmotionBoundary> emotion_boundary;
+    StoryEmotionController emotion_boundary;
     std::unique_ptr<ActorInputPolicy> outfit_boundary;
     std::function<void(EntityToken, GameWorld*)> initialize_visuals;
     void* story_identifier = nullptr;
-    ActorEmotionMethods emotion_methods;
     ReferenceMethods references;
     EntityAccess access;
     ManagedRoots roots;
@@ -36,6 +36,7 @@ struct EntityCreationSession::State {
     EntityToken summoner;
     EntityCreationScope::BirthObserver observe_birth;
     std::unique_ptr<detail::PartnerEventCleanup> partner_cleanup;
+    std::unique_ptr<detail::ExplorationCarrierLease> carrier;
     std::vector<EntityDisposalSubscription> disposal_observers;
     State(const EntityOwner& client, Method create, Method story_method, ManagedObjects* managed,
           EntityAccessMethods methods, ReferenceMethods references, EntityCreationScope::BirthObserver observer,
@@ -56,6 +57,8 @@ struct EntityCreationSession::State {
     }
     void ReleaseRoots() {
         bool complete = !partner_cleanup || partner_cleanup->Close();
+        if (carrier && !carrier->Close())
+            complete = false;
         for (const auto id : handles)
             if (id && !roots.Release(id).complete)
                 complete = false;
@@ -94,8 +97,8 @@ EntityCreationSession::EntityCreationSession(const EntityOwner& owner, Method fa
 EntityCreationSession::~EntityCreationSession() {
     for (auto id : state_->disposal_observers)
         TrackedEntities().CancelBeforeDispose(id);
-    if (state_->emotion_boundary)
-        state_->emotion_boundary->Stop();
+    if (state_->emotion_boundary.stop)
+        state_->emotion_boundary.stop();
     if (state_->outfit_boundary)
         state_->outfit_boundary->Stop();
     delete state_;
@@ -106,10 +109,11 @@ void EntityCreationSession::PreparePartnerRuntime(RuntimeMetadata& metadata) {
     s.partner_cleanup = std::make_unique<detail::PartnerEventCleanup>(s.owner, methods, s.references, *s.objects);
 }
 void EntityCreationSession::PrepareStoryRuntime(RuntimeMetadata& metadata,
-                                                std::function<void(EntityToken, GameWorld*)> initialize_visuals) {
+                                                std::function<void(EntityToken, GameWorld*)> initialize_visuals,
+                                                StoryEmotionFactory emotion_factory) {
     OperationSpan timing("sdk.creation.bindings");
     auto& s = *state_;
-    s.emotion_methods = ResolveActorEmotionMethods(metadata);
+    s.metadata = &metadata;
     s.initialize_visuals = std::move(initialize_visuals);
     const auto runtime = detail::ResolveStoryRuntimeBindings(metadata);
     const auto offset = runtime.component_owner;
@@ -128,34 +132,29 @@ void EntityCreationSession::PrepareStoryRuntime(RuntimeMetadata& metadata,
             // do not fabricate an NPC ID or modify shared configuration.
             return state.story_identifier;
         });
-    s.emotion_boundary =
-        std::make_unique<ActorEmotionBoundary>(runtime.emotion_initialize, [this, offset](void* component) {
-            auto& state = *state_;
-            if (!state.story || !component)
-                return false;
-            GameEntity* entity = nullptr;
-            if (!native::CopyMemoryChecked(&entity, static_cast<unsigned char*>(component) + offset, sizeof(entity)))
-                return false;
-            bool owned = state.constructing && EntityCreationScope::ContainsOwned(entity, state.owner.Identity());
-            if (!owned)
+    if (emotion_factory)
+        s.emotion_boundary = emotion_factory(
+            metadata, runtime.emotion_initialize,
+            [this, offset](void* component) {
+                auto& state = *state_;
+                if (!state.story || !component)
+                    return false;
+                GameEntity* entity = nullptr;
+                if (!native::CopyMemoryChecked(&entity, static_cast<unsigned char*>(component) + offset,
+                                               sizeof(entity)))
+                    return false;
+                if (state.constructing && EntityCreationScope::ContainsOwned(entity, state.owner.Identity()))
+                    return true;
                 for (const auto& receipt : state.status.entities)
                     if (receipt.token.entity == entity && !TrackedEntities().IsDisposed(receipt.token) &&
-                        TrackedEntities().Current(entity).generation == receipt.token.generation) {
-                        owned = true;
-                        break;
-                    }
-            if (!owned)
+                        TrackedEntities().Current(entity).generation == receipt.token.generation)
+                        return true;
                 return false;
-            // LocalPlayer/Avatar Animator remains the default expression driver.
-            // This runs for each newly loaded model, not once per entity lifetime.
-            ActorEmotionSetup setup(state.emotion_methods, state.references);
-            setup.Apply(component, nullptr, nullptr, false);
-            if (!setup.State().ready) {
-                state.status.errors.push_back(setup.State().error);
-                state.status.removal_requested = true;
-            }
-            return true;
-        });
+            },
+            [this](const std::string& error) {
+                state_->status.errors.push_back(error);
+                state_->status.removal_requested = true;
+            });
 }
 const EntityCreationStatus& EntityCreationSession::Status() const {
     return state_->status;
@@ -227,8 +226,19 @@ void EntityCreationSession::Create(const PartnerCreateInput& input) {
         return detail::CallPartnerFactory(s.partner_factory, input.manager, input.summoner.entity, model, config);
     });
 }
+void EntityCreationSession::Create(const VisualActorCreateInput& input) {
+    auto& s = *state_;
+    if (!s.metadata || !input.model_root || !input.staging_root)
+        throw std::invalid_argument("visual actor needs metadata and a prepared model");
+    CreateOwned(input.world, input.manager, true, [&] {
+        if (!s.Keep(input.model_root) || !s.Keep(input.staging_root))
+            throw std::runtime_error("visual model references could not be retained");
+        return detail::CreateVisualActor(*s.metadata, s.references, input, s.carrier);
+    });
+}
 void EntityCreationSession::CreateOwned(GameWorld* world, EntityManager* manager, bool require_birth,
                                         const std::function<CreateEntityResult()>& create) {
+    detail::RequireEntityLifecycleBridge();
     auto& s = *state_;
     if (s.status.create_started)
         throw std::logic_error("entity creation epoch is single-use");
@@ -241,8 +251,8 @@ void EntityCreationSession::CreateOwned(GameWorld* world, EntityManager* manager
     } end_creation{s.creation_active};
     s.status.create_started = true;
     s.world = world;
-    if (s.emotion_boundary)
-        s.emotion_boundary->ActivateOnCurrentThread();
+    if (s.emotion_boundary.activate_on_current_thread)
+        s.emotion_boundary.activate_on_current_thread();
     if (s.outfit_boundary)
         s.outfit_boundary->ActivateOnCurrentThread();
     if (!s.Keep(world) || !s.Keep(manager)) {
@@ -339,8 +349,8 @@ void EntityCreationSession::Service(const WorldFrame& frame) {
     // tracked list is not an ended creation while that transaction is active.
     if (s.creation_active)
         return;
-    if (s.emotion_boundary)
-        s.emotion_boundary->ActivateOnCurrentThread();
+    if (s.emotion_boundary.activate_on_current_thread)
+        s.emotion_boundary.activate_on_current_thread();
     if (!s.status.create_started || s.status.closed)
         return;
     if (s.summoner.entity && !s.SummonerLive(s.summoner))
@@ -364,6 +374,8 @@ void EntityCreationSession::Service(const WorldFrame& frame) {
                 // Set before the native call: an exception may occur after
                 // side effects. A later frame must not resubmit it silently.
                 entity.retirement_started = true;
+                if (s.carrier)
+                    s.carrier->UnloadModelBeforeRetirement();
                 entity.retirement = s.access.RequestRetirement(s.world, entity.token.entity);
             }
         } else {

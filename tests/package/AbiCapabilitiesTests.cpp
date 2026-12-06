@@ -1,6 +1,6 @@
 #include <Windows.h>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <hksr/entity/LifecycleHooks.hpp>
 #include <hksr/control/ActorControl.hpp>
 #include <iostream>

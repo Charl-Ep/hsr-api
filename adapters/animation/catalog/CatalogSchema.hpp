@@ -91,6 +91,7 @@ struct CatalogSchema : CatalogAccess {
     TextInput ReadTextLanguage();
     CharacterDisplayName ReadCharacterDisplayName(CharacterNameKind kind, std::uint32_t id);
     TextInput ReadAdventureIdentity(const std::string& path);
+    AdventureExpressionSources ReadAdventureExpressionSources(const std::string& path);
     PresentationConfigInput ReadPresentationConfig(const std::string& path);
     NpcMotionIndex ReadNpcMotionIndex(const std::string& character);
     NpcMotionSources ReadNpcMotions(const std::string& character, const std::string& character_config);

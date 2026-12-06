@@ -3,7 +3,7 @@
 #include <hksr/presentation/projectiles/OwnedProjectileGroup.hpp>
 #include <hksr/presentation/effects/OwnedEffectRequest.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <hksr/entity/NpcCreationSession.hpp>
 #include <Windows.h>
 #include <iostream>

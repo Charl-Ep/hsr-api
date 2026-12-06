@@ -5,7 +5,7 @@ HksrApi uses a Windows x64 C++ DLL interface. Consumers use C++17+, compatible M
 ## Package contract
 
 ```cmake
-find_package(HksrApi 4.7.0 CONFIG REQUIRED COMPONENTS abi4)
+find_package(HksrApi 4.7.1 CONFIG REQUIRED COMPONENTS abi5)
 target_link_libraries(MyMod PRIVATE Hksr::Api)
 ```
 
@@ -28,11 +28,21 @@ Resource owners and sessions require explicit cleanup on the official thread. Ke
 
 ## Versioning
 
-SDK versions use `game-major.game-minor.sdk-revision`. The current SDK is 4.7.0 for game 4.7.0.
+SDK versions use `game-major.game-minor.sdk-revision`. The current SDK is 4.7.1 for game 4.7.0.
 
-The SDK uses namespace `hksr::api`. Interface generation 4 is identified by the CMake component `abi4`. Compatible revisions preserve public value layouts, signatures and ownership. Incompatible changes require a new generation and consumer rebuild.
+The SDK uses namespace `hksr::api`. Interface generation 5 is identified by the CMake component `abi5`. Revisions within a generation preserve public value layouts, signatures and ownership; moving across generations requires rebuilding consumers.
 
-Ordinary clients obtain capabilities from `PresentationContext`. Explicit binding tables, method-table constructors, declaration resolvers and `Hksr::NativeSupport` require the exact SDK package used at runtime. They are adapter/test interfaces, outside the capability-level replacement contract.
+Development builds are distinguished via `HKSR_VERSION_PRERELEASE` and `HKSR_BUILD_ID` in DLL version resources, `sdk-package.json`, `CppAbi.hpp`, and reciprocal build-ID matching between `HksrApi` and `HksrApiNative`.
+
+Ordinary clients obtain capabilities from `PresentationContext`. Explicit binding tables, method-table constructors and `Hksr::NativeSupport` require the exact SDK package used at runtime and stay outside the capability-level replacement contract.
+
+### Migration to generation 5
+
+Consumers upgrading from ABI 4 must rebuild against `abi5`:
+
+- `ArtSecondaryMotion` adds virtual placement-reset and post-update hooks.
+- Low-level binding headers (`hksr/bindings/`) and `hksr/native/MetadataProvider.hpp` move under `Hksr::NativeSupport`.
+- Legacy manual stepping primitives (`ActorControl::ProbeGround`, `ActorControlSession::StepContinuousMotion`) are replaced by `ExplorationNavigationSession` and `LocalSpatialQueries`.
 
 ## Consumer checks
 
@@ -48,12 +58,12 @@ Negative compile options are `HKSR_TEST_CRT=MultiThreaded`, `HKSR_TEST_CRT=Multi
 
 ## Binary consumer checks
 
-Packages built with testing enabled include a compiled consumer and runners in `checks/abi4`. Preserve the released consumer DLL. Test upgrades using the new package's runner and SDK with the unchanged consumer:
+Packages built with testing enabled include a compiled consumer and runners in `checks/abi5`. Preserve the released consumer DLL. Test upgrades within the same generation using the new package's runner and SDK with the unchanged consumer:
 
 ```powershell
 $env:PATH = "C:/new-sdk/bin;$env:PATH"
-& C:/new-sdk/checks/abi4/AbiCapabilitiesTests.exe C:/baseline-sdk/checks/abi4/AbiConsumer.dll
-& C:/new-sdk/checks/abi4/AbiLoadTests.exe C:/baseline-sdk/checks/abi4/AbiConsumer.dll C:/new-sdk/bin/Hksr.Api.dll
+& C:/new-sdk/checks/abi5/AbiCapabilitiesTests.exe C:/baseline-sdk/checks/abi5/AbiConsumer.dll
+& C:/new-sdk/checks/abi5/AbiLoadTests.exe C:/baseline-sdk/checks/abi5/AbiConsumer.dll C:/new-sdk/bin/Hksr.Api.dll
 ```
 
 The capability runner supplies synthetic bindings and checks copied handles, model/resource reads, factory lifetime and independent session cleanup. The loader checks symbol compatibility. Game integration is tested separately.

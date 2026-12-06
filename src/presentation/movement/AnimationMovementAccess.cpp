@@ -116,7 +116,7 @@ MovementWriteResult AnimationMovementAccess::Position(void* component, Position3
         out.error = "movement component is not initialized";
         return out;
     }
-    // CGKHLCOPDIF flushes pending motion before setting TransformComponent.WorldPos.
+    // The position setter flushes pending motion before updating the world position.
     // The lease drains Adventure motion; never cancel a foreign channel here.
     if (out.before.data || out.before.other_motion || out.before.attached) {
         out.error = "movement channel has another owner";

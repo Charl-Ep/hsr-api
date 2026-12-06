@@ -14,15 +14,16 @@ void __fastcall Late(GameWorld* world, float dt, void* metadata) {
 }
 }
 bool WorldFrameBridgePending() {
-    return hooks.Pending();
+    return hooks.HasEntries();
 }
-void InstallWorldFrameBridge(Method method, WorldLateCallback callback) {
+bool WorldFrameBridgeReady() { return hooks.Ready(); }
+void BindWorldFrameBridge(Method method, WorldLateCallback callback) {
     if (!method.code || !callback)
         throw std::invalid_argument("world-frame bridge needs a target and semantic callback");
-    if (hooks.Pending())
+    if (hooks.HasEntries())
         throw std::logic_error("world-frame bridge already installed or needs removal");
     completed = callback;
-    hooks.Install({{"GameWorld.LateUpdate", method.code, reinterpret_cast<void*>(&Late)}});
+    hooks.Bind({{"GameWorld.LateUpdate", method.code, reinterpret_cast<void*>(&Late)}});
 }
 void RemoveWorldFrameBridgeAtQuiescentPoint() {
     hooks.Remove();

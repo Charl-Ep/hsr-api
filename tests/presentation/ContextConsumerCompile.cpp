@@ -26,6 +26,7 @@
 #include <hksr/presentation/movement/OwnedMovementRequest.hpp>
 #include <hksr/presentation/projectiles/OwnedProjectileGroup.hpp>
 #include <hksr/runtime/RuntimeHost.hpp>
+#include <hksr/unity/UnityObjectResources.hpp>
 
 // Compile-only ordinary consumer. It does not know the binding table or any
 // concrete detour provider; no game call occurs in this build test.
@@ -40,8 +41,8 @@ class ContextConsumer final : public hksr::api::RuntimeClient {
     std::unique_ptr<hksr::api::AnimationSequenceExecutions> sequences_;
 
   public:
-    void Prepare(hksr::api::RuntimeMetadata& metadata, hksr::api::RuntimeCapabilities capabilities) override {
-        context_ = hksr::api::PresentationContext::Create(metadata, capabilities, {});
+    void Prepare(hksr::api::RuntimeMetadata& metadata) override {
+        context_ = hksr::api::PresentationContext::Create(metadata, {});
         policy_ = context_->CreateAnimationPolicy({});
         effects_ = context_->CreateEffectObserver([](const auto&) {}, [](const auto&, bool) {});
         sequences_ = context_->CreateSequenceObserver([](const auto&) {});
@@ -70,11 +71,11 @@ class ContextConsumer final : public hksr::api::RuntimeClient {
     PartnerControls(hksr::api::EntityToken child, hksr::api::EntityToken parent, hksr::api::GameWorld* world) {
         return context_->PartnerControls(child, parent, world);
     }
-    std::unique_ptr<hksr::api::ManagedRoots> ModelRoots() {
-        return context_->Models()->CreateRoots();
+    std::unique_ptr<hksr::api::ManagedRoots> UnityRoots() {
+        return context_->Resources().ObjectResources()->CreateRoots();
     }
-    std::unique_ptr<hksr::api::LookSupport> Look() {
-        return context_->Models()->CreateLookSupport();
+    std::unique_ptr<hksr::api::LookSupport> Look(hksr::api::RuntimeMetadata& metadata) {
+        return hksr::api::LookSupport::Bind(metadata)();
     }
     std::unique_ptr<hksr::api::MapNpcInputs> NpcInputs(std::uint32_t id) {
         return context_->NpcInputs()(id, "consumer", {}, {});

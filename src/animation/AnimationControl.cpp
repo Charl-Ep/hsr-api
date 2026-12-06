@@ -137,6 +137,9 @@ CallResult AnimationControl::CrossFade(void* animator, int hash, float duration,
     return animator ? native::CallVoid(methods_->cross_fade, animator, hash, duration, layer, time, 0.0f)
                     : CallResult{};
 }
+bool AnimationControl::HasCrossFade() const noexcept {
+    return methods_->cross_fade.code != nullptr;
+}
 Observed<bool> AnimationControl::InTransition(void* animator, int layer) const {
     Observed<bool> out;
     if (animator)

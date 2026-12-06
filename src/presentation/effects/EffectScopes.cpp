@@ -25,16 +25,9 @@ struct EffectScopes::State : EffectScopeBindings {
     struct Router {
         std::array<NativeHooks, 3> hooks;
         std::array<std::size_t, 8> original_indices{};
-        std::array<bool, 3> supported{};
         std::mutex install;
         std::shared_ptr<State> current;
-        bool installed = false;
-        bool Pending() const {
-            for (const auto& group : hooks)
-                if (group.Pending())
-                    return true;
-            return false;
-        }
+        bool bound = false;
         void* Original(std::size_t logical) const {
             return hooks[EffectScopeEntryGroup(logical)].Original(original_indices[logical]);
         }
@@ -106,10 +99,10 @@ struct EffectScopes::State : EffectScopeBindings {
         if (!state || state->thread.load() != GetCurrentThreadId())
             return nullptr;
         const auto group = kind == OwnerKind::Behavior ? 0u : kind == OwnerKind::Plugin ? 1u : 2u;
-        if (!Route().supported[group])
+        if (!Route().hooks[group].Ready())
             return nullptr;
         if (kind == OwnerKind::CameraController &&
-            (!Route().supported[2] || !state->camera_plugin.code || !state->allow_camera))
+            (!Route().hooks[2].Ready() || !state->camera_plugin.code || !state->allow_camera))
             return nullptr;
         std::unique_ptr<Invocation> inv;
         try {
@@ -288,8 +281,6 @@ EffectScopes::EffectScopes(MethodResolver& m, ReferenceMethods refs, EffectQueri
     std::lock_guard<std::mutex> lock(r.install);
     if (std::atomic_load(&r.current))
         throw std::logic_error("effect scopes already owned");
-    if (r.Pending() && !r.installed)
-        throw std::logic_error("effect scope installation incomplete");
     auto state = std::make_shared<State>(m, refs, fields, std::move(source), std::move(trace), std::move(allow),
                                          std::move(view));
     const auto binding = ResolveEffectScopeEntries(m);
@@ -302,7 +293,7 @@ EffectScopes::EffectScopes(MethodResolver& m, ReferenceMethods refs, EffectQueri
         state->Log(state->plugin_error);
     if (!state->camera_error.empty())
         state->Log(state->camera_error);
-    if (!r.installed) {
+    if (!r.bound) {
         const auto& entries = binding.methods;
         const std::array<HookSpec, 8> specs{
             {{"effect pre-reset plugins", entries[0].code,
@@ -328,13 +319,12 @@ EffectScopes::EffectScopes(MethodResolver& m, ReferenceMethods refs, EffectQueri
                     hooks.push_back(specs[logical]);
                 }
             try {
-                r.hooks[group].Install(hooks);
-                r.supported[group] = true;
+                r.hooks[group].Bind(hooks);
             } catch (const std::exception& e) {
                 state->Log(e.what());
             }
         }
-        r.installed = true;
+        r.bound = true;
     }
     holder_ = new Holder{state};
     std::atomic_store(&r.current, std::move(state));
@@ -347,6 +337,8 @@ void EffectScopes::ActivateOnCurrentThread() {
         return;
     DWORD empty = 0;
     const auto id = GetCurrentThreadId();
+    if (holder_->state->thread.load() == GetCurrentThreadId()) return;
+    for (const auto& error : detail::NativeHooks::InstallBound()) holder_->state->Log(error);
     if (!holder_->state->thread.compare_exchange_strong(empty, id) && empty != id)
         throw std::logic_error("effect scopes cannot migrate engine threads");
 }

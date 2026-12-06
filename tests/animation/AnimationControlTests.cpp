@@ -283,7 +283,8 @@ void TestAnimationControl() {
     parameter_kind = 1;
     Check(calls.FloatParameter(&animator, 712).value == 0.7f && calls.SetFloatParameter(&animator, 712, -1).returned);
     Check(calls.FloatParameter(&animator, 712).value == -1 && !calls.SetFloatParameter(nullptr, 712, 1).returned);
-    Check(calls.LayerCount(&animator).value == 5 && calls.CrossFade(&animator, -731, 0.15f, 2).returned);
+    Check(calls.LayerCount(&animator).value == 5 && calls.HasCrossFade() &&
+          calls.CrossFade(&animator, -731, 0.15f, 2).returned);
     const auto sample = calls.CurrentState(&animator);
     Check(sample.read.returned && sample.short_name_hash == -731 && sample.normalized_time == 0.375f);
     Check(calls.NextState(&animator).read.returned && calls.NextState(&animator).short_name_hash == -731);

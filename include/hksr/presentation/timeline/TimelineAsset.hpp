@@ -1,12 +1,14 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
-#include "../../managed/References.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/managed/References.hpp>
 #include <memory>
 namespace hksr::api {
+enum class TimelineTrackKind { Other, Marker, EnvironmentLight };
 struct TimelineTrackInfo {
     std::string type;
     bool muted = false;
     int markers = 0;
+    TimelineTrackKind kind = TimelineTrackKind::Other;
 };
 struct TimelineAssetInfo {
     std::vector<TimelineTrackInfo> tracks;

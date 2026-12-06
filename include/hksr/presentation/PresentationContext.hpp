@@ -1,6 +1,7 @@
 #pragma once
-#include "../Export.hpp"
-#include "PresentationPolicy.hpp"
+#include <hksr/Export.hpp>
+#include <hksr/presentation/PresentationPolicy.hpp>
+#include <hksr/model/ArtSecondaryMotion.hpp>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -18,7 +19,6 @@ class CharacterSkin;
 struct CharacterSkinCatalog;
 struct EntityOrigin;
 struct PresentationBindings;
-struct RuntimeCapabilities;
 struct ModelRequestServices;
 struct ControllerBindingServices;
 struct EffectRequestServices;
@@ -28,6 +28,7 @@ class ActorAnimationSession;
 class ActorTiming;
 class ActorBgmSync;
 class ActorRendering;
+class ActorExpressionProfile;
 class EffectLayouts;
 class NpcCreationSession;
 class EntityCreationSession;
@@ -103,13 +104,13 @@ class HKSR_API PresentationContext {
     using Trace = std::function<void(const std::string&)>;
     // Ordinary attached-worker entry: SDK resolves its own binding assembly.
     // The explicit constructor below is for low-level composition/test providers.
-    static std::unique_ptr<PresentationContext> Create(RuntimeMetadata&, RuntimeCapabilities,
+    static std::unique_ptr<PresentationContext> Create(RuntimeMetadata&,
                                                        PresentationIsolationPolicy, Trace = {});
     PresentationContext(ManagedObjects&, PresentationBindings);
     ~PresentationContext(); // native destruction only; call Close after consumers drain
     PresentationContext(const PresentationContext&) = delete;
     PresentationContext& operator=(const PresentationContext&) = delete;
-    void Prepare(RuntimeMetadata&, RuntimeCapabilities, PresentationIsolationPolicy, Trace);
+    void Prepare(RuntimeMetadata&, PresentationIsolationPolicy, Trace);
     PresentationIsolationStatus IsolationStatus() const;
     const PresentationBindings& Bindings() const;
     const PresentationResources& Resources() const;
@@ -146,6 +147,7 @@ class HKSR_API PresentationContext {
     std::unique_ptr<ActorTiming> CreateActorTiming(EntityToken, GameWorld*) const;
     std::unique_ptr<ActorBgmSync> CreateActorBgmSync(EntityToken, GameWorld*) const;
     std::unique_ptr<ActorRendering> CreateActorRendering(EntityToken, GameWorld*) const;
+    std::unique_ptr<ActorExpressionProfile> CreateExpressionProfile() const;
     std::shared_ptr<EffectLayouts> CreateEffectLayouts() const;
     // Current event consumer, not the last observed construction receiver.
     // Borrowed on the owner thread; null while unavailable or being replaced.
@@ -265,6 +267,7 @@ class HKSR_API PresentationContext {
     bool Close();
 
   private:
+    PresentationContext(ManagedObjects&, PresentationBindings, ArtSecondaryMotionFactory);
     std::function<void(EntityOrigin)> SkinBirthObserver(std::shared_ptr<CharacterSkin>) const;
     struct State;
     struct Storage;

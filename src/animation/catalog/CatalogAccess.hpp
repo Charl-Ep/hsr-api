@@ -1,5 +1,6 @@
 #pragma once
 #include <hksr/animation/OfficialCatalog.hpp>
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include <hksr/managed/ManagedRoots.hpp>
 #include <hksr/managed/ManagedLists.hpp>
 #include <hksr/native/Invocation.hpp>
@@ -53,9 +54,24 @@ template <class T> T Read(void* object, const DeclaredField& field) {
     return value;
 }
 }
-using namespace catalog_detail;
 namespace detail {
 struct CatalogAccess {
+    static void Require(bool value, const char* reason) {
+        catalog_detail::Require(value, reason);
+    }
+    static Method Getter(const DeclaredType& type, const char* name) {
+        return catalog_detail::Getter(type, name);
+    }
+    static Method Instance(const DeclaredType& type, const char* name, const char* result,
+                           std::initializer_list<const char*> parameters = {}) {
+        return catalog_detail::Instance(type, name, result, parameters);
+    }
+    static DeclaredField Field(const std::vector<DeclaredField>& fields, const char* name, const char* type) {
+        return catalog_detail::Field(fields, name, type);
+    }
+    template <class T> static T Read(void* object, const DeclaredField& field) {
+        return catalog_detail::Read<T>(object, field);
+    }
     MethodResolver& methods;
     ObjectMetadata& metadata;
     ManagedObjects& objects;
@@ -206,8 +222,7 @@ struct CatalogAccess {
     ObjectResult StaticValue(Scope& scope, const char* space, const char* owner, const char* field_name) {
         auto* type = scope.Keep(objects.ManagedType(space, owner));
         auto* name = scope.Keep(objects.NewStringUtf8(field_name));
-        auto get_field = methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                         {"System.String", "System.Reflection.BindingFlags"});
+        auto get_field = hksr::api::detail::ResolveReflectionFieldLookup(methods);
         auto* field = scope.Keep(Call(get_field, type, name, 56)); // Static | Public | NonPublic
         const auto declared = metadata.ReadObjectType(field);
         return Call(Instance(declared, "GetValue", "System.Object", {"System.Object"}), field,

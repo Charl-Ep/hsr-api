@@ -15,7 +15,6 @@ struct TimelineRegistryHooks::State {
         Method stop_record;
         std::mutex install;
         std::shared_ptr<State> current;
-        bool installed = false;
     };
     static Router& Route() {
         static auto* router = new Router;
@@ -184,15 +183,12 @@ TimelineRegistryHooks::TimelineRegistryHooks(MethodResolver& m, Begin begin, End
     std::lock_guard<std::mutex> lock(r.install);
     if (std::atomic_load(&r.current))
         throw std::logic_error("Timeline boundary already owned");
-    if (r.hooks.Pending() && !r.installed)
-        throw std::logic_error(
-            "Timeline hook group has an unresolved partial installation; cannot activate incomplete boundaries");
     auto state = std::make_shared<State>(std::move(begin), std::move(end), std::move(trace));
-    if (!r.hooks.Pending()) {
+    if (!r.hooks.HasEntries()) {
         const auto [borrow, returned, removed, disposed, stop, resource, playing, recent, stop_record] =
             ResolveTimelineBoundaryMethods(m);
         r.stop_record = stop_record;
-        r.hooks.Install(
+        r.hooks.Bind(
             {{"Timeline borrow", borrow.code, reinterpret_cast<void*>(&TimelineBorrowEntry<&State::Borrow>)},
              {"Timeline pool return", returned.code,
               reinterpret_cast<void*>(&TimelineObjectEntry<&State::Object<TimelineBoundary::Return, 1>>)},
@@ -208,7 +204,6 @@ TimelineRegistryHooks::TimelineRegistryHooks(MethodResolver& m, Begin begin, End
               reinterpret_cast<void*>(&TimelinePlayingEntry<&State::AssetPlaying>)},
              {"Timeline recent completion", recent.code,
               reinterpret_cast<void*>(&TimelineRecentEntry<&State::Recent>)}});
-        r.installed = true;
     }
     holder_ = new Holder{state};
     std::atomic_store(&r.current, std::move(state));
@@ -219,6 +214,7 @@ TimelineRegistryHooks::~TimelineRegistryHooks() {
 void TimelineRegistryHooks::ActivateOnCurrentThread() {
     if (!holder_)
         return;
+    State::Route().hooks.RequireReady();
     const auto id = GetCurrentThreadId();
     DWORD empty = 0;
     if (!holder_->state->thread.compare_exchange_strong(empty, id) && empty != id)

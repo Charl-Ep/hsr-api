@@ -1,4 +1,5 @@
 #include <hksr/animation/AnimationControl.hpp>
+#include <hksr/animation/AnimationOverrides.hpp>
 #include <exception>
 #include <hksr/native/Invocation.hpp>
 #include <array>
@@ -149,5 +150,12 @@ void ResolveBlinkControl(AnimationControlMethods& out, MethodResolver& resolver,
     out.blink.mask_available = matches == 1;
     if (!out.blink.mask_available)
         out.binding_errors.push_back("blink source mask field unavailable/ambiguous");
+}
+int BlinkSourceId(BlinkSource source) noexcept {
+    switch (source) {
+    case BlinkSource::Hit:
+        return 2;
+    }
+    return -1;
 }
 }

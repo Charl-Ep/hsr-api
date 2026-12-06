@@ -1,6 +1,6 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
-#include "../../entity/EntityFactory.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/entity/EntityFactory.hpp>
 #include <functional>
 #include <memory>
 #include <optional>

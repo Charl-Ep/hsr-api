@@ -14,7 +14,7 @@ struct Client final : RuntimeClient {
     bool fail = false, done = false;
     std::function<void()> during;
     std::function<void()> before, after;
-    void Prepare(RuntimeMetadata&, RuntimeCapabilities) override {
+    void Prepare(RuntimeMetadata&) override {
         Check(false);
     }
     void BeforeFrame(const WorldFrame&, bool) override {
@@ -48,8 +48,13 @@ int main() try {
     clients.Deliver({}, report);
     Check(!a->frames && !b->frames);
     clients.PreparePending(prepare);
+    Check(ra->Read().phase == RuntimeHostPhase::Starting && ra->Read().prepared);
+    clients.Deliver({}, report);
+    Check(!a->frames && !b->frames);
+    clients.PublishPrepared();
     Check(prepared == 2 && ra->Read().prepared && rb->Read().prepared);
     clients.PreparePending(prepare);
+    clients.PublishPrepared();
     Check(prepared == 2);
     ra->stop = true;
     Check(ra->Read().stop_requested && ra->Read().phase == RuntimeHostPhase::Stopping);
@@ -73,6 +78,7 @@ int main() try {
     cancelled.reset();
     rc->stop = true;
     clients.PreparePending(prepare);
+    clients.PublishPrepared();
     Check(prepared == 2 && cancelled_life.expired() && rc->Read().phase == RuntimeHostPhase::Stopped);
     // All independent preparations are attempted even if one rejects inputs.
     auto bad = std::make_shared<Client>(), good = std::make_shared<Client>();
@@ -81,6 +87,7 @@ int main() try {
         if (&current == bad.get())
             throw std::runtime_error("bad prepare");
     });
+    clients.PublishPrepared();
     Check(bad_record->Read().phase == RuntimeHostPhase::Failed &&
           bad_record->Read().preparation_error == "bad prepare");
     Check(good_record->Read().phase == RuntimeHostPhase::Running);
@@ -105,6 +112,7 @@ int main() try {
     Check(late_record->Read().phase == RuntimeHostPhase::Failed && rb->Read().phase == RuntimeHostPhase::Running);
     auto next = clients.Add(late);
     clients.PreparePending(prepare);
+    clients.PublishPrepared();
     clients.Deliver({}, report);
     Check(next->Read().phase == RuntimeHostPhase::Running && late->frames == 1);
     // Stop requested while Prepare is executing is not discarded. A prepared
@@ -116,6 +124,7 @@ int main() try {
         std::thread stop([&] { race_record->stop = true; });
         stop.join();
     });
+    clients.PublishPrepared();
     Check(race_record->Read().prepared && race_record->Read().phase == RuntimeHostPhase::Stopping);
     clients.Deliver({}, report);
     Check(raced->stops == 1);
@@ -135,6 +144,7 @@ int main() try {
     observer->after = [&] { order.push_back(5); };
     auto producer_record = observed.Add(producer), observer_record = observed.Add(observer);
     observed.PreparePending(prepare);
+    observed.PublishPrepared();
     producer->fail = true;
     observed.Deliver({}, report);
     Check(order == std::vector<int>{1, 2, 3, 4, 5, 6});

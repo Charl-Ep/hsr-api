@@ -1,4 +1,5 @@
 #include <hksr/presentation/projectiles/ProjectileInputs.hpp>
+#include "../../managed/ReflectionFieldMethods.hpp"
 #include "../../../adapters/presentation/ProjectileInputBindings.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <hksr/native/MetadataReader.hpp>
@@ -48,8 +49,7 @@ struct ProjectileInputs::State {
     void Reference(void* copy, const DeclaredField& f, void* value) {
         auto* type = Object(objects.ManagedType(f.owner_namespace.c_str(), f.owner_name.c_str()));
         auto* name = Object(objects.NewStringUtf8(f.name.c_str()));
-        auto* field = Invoke(methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                             {"System.String", "System.Reflection.BindingFlags"}),
+        auto* field = Invoke(hksr::api::detail::ResolveReflectionFieldLookup(methods),
                              type, name, 54);
         const auto actual = metadata.ReadObjectType(field);
         MetadataResolver resolver({actual});

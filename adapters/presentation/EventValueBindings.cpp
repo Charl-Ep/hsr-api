@@ -1,4 +1,5 @@
 #include "EventValueBindings.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <stdexcept>
 namespace hksr::api::detail {
@@ -57,8 +58,7 @@ EventValueFieldBinding ResolveEventValueField(MethodResolver& methods, ObjectMet
     auto* managed = retain(objects.ManagedType(ns, type));
     auto* text = retain(objects.NewStringUtf8(name));
     ObjectResult result;
-    result.call = native::Call(methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                               {"System.String", "System.Reflection.BindingFlags"}),
+    result.call = native::Call(hksr::api::detail::ResolveReflectionFieldLookup(methods),
                                &result.object, managed, text, stat ? 56 : 52);
     auto* field = retain(result);
     const auto info = metadata.ReadObjectType(field);

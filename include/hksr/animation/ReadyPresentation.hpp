@@ -1,6 +1,6 @@
 #pragma once
-#include "AnimationOverrides.hpp"
-#include "OfficialCatalog.hpp"
+#include <hksr/animation/AnimationOverrides.hpp>
+#include <hksr/animation/OfficialCatalog.hpp>
 
 namespace hksr::api {
 struct ReadyPresentationResult {

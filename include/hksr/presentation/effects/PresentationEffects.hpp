@@ -1,9 +1,9 @@
 #pragma once
-#include "../../Export.hpp"
-#include "EffectControl.hpp"
-#include "EffectInputs.hpp"
-#include "EffectActions.hpp"
-#include "EffectMutex.hpp"
+#include <hksr/Export.hpp>
+#include <hksr/presentation/effects/EffectControl.hpp>
+#include <hksr/presentation/effects/EffectInputs.hpp>
+#include <hksr/presentation/effects/EffectActions.hpp>
+#include <hksr/presentation/effects/EffectMutex.hpp>
 #include <memory>
 #include <string>
 #include <vector>

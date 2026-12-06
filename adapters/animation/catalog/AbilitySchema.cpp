@@ -1,6 +1,9 @@
 #include "AbilitySchema.hpp"
 
 namespace hksr::api::detail {
+using catalog_detail::Field;
+using catalog_detail::Read;
+using catalog_detail::Require;
 bool AbilitySchema::IsConfigType(const std::string& qualified) {
     auto found = config_types.find(qualified);
     if (found != config_types.end())
@@ -17,6 +20,9 @@ bool AbilitySchema::IsConfigType(const std::string& qualified) {
 bool AbilitySchema::IsConfigObject(void* object) {
     const auto type = s.metadata.ReadObjectTypeName(object);
     return IsConfigType(type.name_space + "." + type.name);
+}
+bool AbilitySchema::IsSerialBranch(const std::string& owner, const std::string& field) {
+    return owner == "RPG.GameCore.PredicateTaskList" && (field == "SuccessTaskList" || field == "FailedTaskList");
 }
 AbilityNodeInput AbilitySchema::ReadNode(void* object, std::vector<DeclaredField>& fields) {
     AbilityNodeInput node;

@@ -27,6 +27,8 @@ namespace hksr::api::build {
 inline constexpr unsigned interface_generation = @HKSR_API_INTERFACE_GENERATION@;
 static_assert(interface_generation == InterfaceGeneration, "SDK header interface generation mismatch");
 inline constexpr const char* sdk_version = "@PROJECT_VERSION@";
+inline constexpr const char* sdk_display_version = "@HKSR_API_DISPLAY_VERSION@";
+inline constexpr const char* sdk_build_id = "@HKSR_API_BUILD_ID@";
 inline constexpr const char* compiler = "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@";
 inline constexpr const char* configuration = "$<CONFIG>";
 }

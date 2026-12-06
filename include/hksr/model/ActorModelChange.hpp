@@ -1,5 +1,5 @@
 #pragma once
-#include "ModelProfile.hpp"
+#include <hksr/model/ModelProfile.hpp>
 #include <functional>
 #include <string>
 

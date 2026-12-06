@@ -1,5 +1,23 @@
 set(HKSR_API_SOURCES
+    src/model/ArtSecondaryMotion.cpp
+    src/model/SegmentContact.cpp
+    src/model/SpringCollectHost.cpp
+    src/model/SpringOutputHost.cpp
+    adapters/model/SecondaryMotionBindings.cpp
+    adapters/model/SpringCollectBindings.cpp
+    adapters/model/SpringOutputBindings.cpp
+    src/animation/ActorExpressionProfile.cpp
+    src/animation/ActorExpressionProfileNative.cpp
+    adapters/animation/ExpressionProfileBindings.cpp
+    src/animation/IndependentClips.cpp
+    adapters/animation/IndependentClipBindings.cpp
+    src/unity/LocalAssetBundle.cpp
+    src/unity/VisualObjects.cpp
+    adapters/unity/VisualObjectMethods.cpp
+    src/model/MaterialConsumerDrain.cpp
+    adapters/model/MaterialConsumerBindings.cpp
     src/runtime/OperationTrace.cpp
+    src/runtime/RuntimeDiagnostics.cpp
     src/presentation/attachments/AttachmentVisibility.cpp
     src/presentation/attachments/AttachmentVisibilityNative.cpp
     src/presentation/attachments/AttachmentScale.cpp
@@ -15,6 +33,7 @@ set(HKSR_API_SOURCES
 
     # adapters/control
     adapters/control/ActorControlMethods.cpp
+    adapters/control/ExplorationNavigationBindings.cpp
     adapters/control/PartnerControlMethods.cpp
 
     # adapters/entity
@@ -91,6 +110,7 @@ set(HKSR_API_SOURCES
     # src/control
     src/control/ActorControl.cpp
     src/control/ActorControlSession.cpp
+    src/control/ExplorationNavigation.cpp
     src/control/PartnerControlSession.cpp
     src/control/LookSupport.cpp
     src/control/MouseMode.cpp
@@ -153,6 +173,7 @@ set(HKSR_API_SOURCES
     # src/presentation
     adapters/presentation/PresentationBindings.cpp
     src/presentation/PresentationContext.cpp
+    src/presentation/PresentationContextActorOps.cpp
     src/presentation/PresentationResources.cpp
     src/presentation/PresentationIsolation.cpp
     src/presentation/PresentationSources.cpp
@@ -236,6 +257,7 @@ set(HKSR_API_SOURCES
     src/presentation/timeline/TimelineWaits.cpp
 
     # src/runtime
+    src/runtime/RuntimeExtensions.cpp
     src/runtime/RuntimeHost.cpp
     src/runtime/RuntimeThread.cpp
 
@@ -248,6 +270,7 @@ set(HKSR_API_SOURCES
     src/unity/MeshSkinning.cpp
     adapters/unity/MeshWriterLocator.cpp
     src/unity/OwnedUnityObjects.cpp
+    src/unity/UnityObjectResources.cpp
     src/unity/RendererAccess.cpp
     src/unity/SceneObjects.cpp
     src/unity/UnityAssetAccess.cpp
@@ -256,6 +279,7 @@ set(HKSR_API_SOURCES
     src/world/WorldFrames.cpp
     src/world/WorldMap.cpp
     src/world/WorldPlacement.cpp
+    adapters/world/LocalSpatialQueries.cpp
 
     # Domain binding providers
     adapters/entity/LifecycleHookBridge.cpp
@@ -291,6 +315,7 @@ set(HKSR_API_SOURCES
     adapters/animation/TimingBindings.cpp
     adapters/control/PartnerNativeBindings.cpp
     adapters/entity/EntityRuntimeBindings.cpp
+    adapters/entity/ExplorationControllerBindings.cpp
     adapters/entity/NpcInputBindings.cpp
     adapters/model/RenderingBindings.cpp
     adapters/model/ModelPresentationBindings.cpp
@@ -304,23 +329,6 @@ set(HKSR_API_SOURCES
 )
 
 set(HKSR_API_TEST_SOURCES
-    adapters/presentation/TimelineRuntimeBindings.cpp
-
-    # src/entity
-    src/entity/NpcInputConstruction.cpp
-
-    # src/presentation/events
-    src/presentation/events/ManagedConfigProjection.cpp
-
-    # src/presentation/timeline
-    src/presentation/timeline/CommonTimelinePlayback.cpp
-    src/presentation/timeline/TimelineRegistryAccess.cpp
-    src/presentation/timeline/TimelineRegistryTracking.cpp
-    src/presentation/timeline/TimelineWaits.cpp
-
-    # src/unity
-    adapters/unity/MeshWriterLocator.cpp
-
     # tests/animation
     tests/animation/ActionConfigTests.cpp
     tests/animation/ActionRelationsTests.cpp

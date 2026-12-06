@@ -1,7 +1,7 @@
 #pragma once
-#include "EffectControl.hpp"
-#include "EffectMutex.hpp"
-#include "../../world/WorldPlacement.hpp"
+#include <hksr/presentation/effects/EffectControl.hpp>
+#include <hksr/presentation/effects/EffectMutex.hpp>
+#include <hksr/world/WorldPlacement.hpp>
 
 namespace hksr::api {
 struct HitEffectPlacement {

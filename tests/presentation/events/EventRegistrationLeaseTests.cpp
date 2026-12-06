@@ -157,7 +157,7 @@ struct LifetimeResolver : api::MethodResolver {
 }
 void TestEventRegistrationLease() {
     LifetimeResolver resolver;
-    api::InstallEventRecordLifetime(resolver);
+    api::BindEventRecordLifetime(resolver);
     const api::ReferenceMethods refs{M(Keep), M(Target), M(Free), {}, {}};
     api::AnimationEventMethods methods{M(ContextOf), M(Caster), M(Records), M(Register), M(Detach), M(Dispose), {}};
     methods.consumer_offset = offsetof(Component, consumer);

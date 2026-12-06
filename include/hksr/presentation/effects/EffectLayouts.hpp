@@ -1,5 +1,5 @@
 #pragma once
-#include "EffectControl.hpp"
+#include <hksr/presentation/effects/EffectControl.hpp>
 namespace hksr::api {
 enum class EffectLayoutAction { Hide, Show, Perform, Transfer };
 enum class EffectLayoutPerform { AddImmediately, RemoveImmediately, SwitchPerform, MaxHighlightPerform };

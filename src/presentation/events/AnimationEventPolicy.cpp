@@ -191,6 +191,9 @@ void AnimationEventPolicy::ActivateOnCurrentThread() {
         return;
     auto& state_ = holder_->state;
     const auto current = GetCurrentThreadId();
+    if (state_->thread.load() == current) return;
+    try { holder_->subscription->RequireReady(); }
+    catch (const std::exception& error) { state_->Log(error.what()); return; }
     DWORD empty = 0;
     if (!state_->thread.compare_exchange_strong(empty, current) && empty != current)
         throw std::logic_error("event construction policy cannot migrate engine threads");

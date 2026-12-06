@@ -113,12 +113,15 @@ struct Objects final : ManagedObjects {
     }
 };
 struct Methods final : MethodResolver {
+    bool available = true;
+    unsigned weapon_queries = 0;
     Method Resolve(const char* ns, const char* type, const char* name, const char* result,
                    std::initializer_list<const char*> params, MethodKind kind) override {
         Check(std::string(ns) == "RPG.GameCore" && std::string(type) == "CharacterModelComponent" &&
               std::string(name) == "_HideWeapons" && std::string(result) == "System.Void" && params.size() == 1 &&
               std::string(*params.begin()) == "System.String[]" && kind == MethodKind::Instance);
-        return M(Weapons);
+        ++weapon_queries;
+        return available ? M(Weapons) : Method{};
     }
 };
 }
@@ -174,9 +177,13 @@ int main() try {
     ModelVisibilityLease lease(methods, objects, {M(Keep), M(Target), M(Free), {}, {}},
                                ManagedArrays({M(Array), {}, {}, {}, {}}));
     Check(roots.empty());
+    methods.available = false;
     Check(lease.Select(owner, &owned, false));
     Invoke(M(Weapons), &owned, &input);
-    Check(allocations == 0);
+    Check(allocations == 0 && methods.weapon_queries == 0);
+    Check(!lease.Select(owner, &owned, true) && methods.weapon_queries == 1 && !lease.Error().empty());
+    Check(lease.Select(owner, &owned, false) && lease.Error().empty());
+    methods.available = true;
     Check(lease.Select(owner, &owned, true));
     Check(roots.size() == 2 && allocations == 1);
     Check(native::CallVoid(M(Weapons), &owned, &input).returned && observed == &empty_array);
@@ -185,7 +192,7 @@ int main() try {
     foreign_thread.join();
     Check(lease.Select(owner, &owned, false));
     Invoke(M(Weapons), &owned, &input);
-    Check(lease.Select(owner, &owned, true) && allocations == 1);
+    Check(lease.Select(owner, &owned, true) && allocations == 1 && methods.weapon_queries == 2);
     TrackedEntities().Disposed(owner);
     TrackedEntities().Forget(owner);
     const auto newer = TrackedEntities().Track(reinterpret_cast<GameEntity*>(&owned));

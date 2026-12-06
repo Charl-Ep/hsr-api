@@ -1,4 +1,5 @@
 #include "ProjectileGroupBindings.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include <hksr/native/Invocation.hpp>
 #include <optional>
 #include <stdexcept>
@@ -81,8 +82,7 @@ void SetProjectileSkillContext(const ProjectileGroupServices& services, void* re
     const auto t = services.objects->ManagedType(ns, type), n = services.objects->NewStringUtf8(name);
     retain(t);
     retain(n);
-    const auto find = services.methods->Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                                {"System.String", "System.Reflection.BindingFlags"});
+    const auto find = hksr::api::detail::ResolveReflectionFieldLookup(*services.methods);
     ObjectResult field;
     field.call = native::Call(find, &field.object, t.object, n.object, 54);
     auto* f = retain(field);

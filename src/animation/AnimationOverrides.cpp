@@ -187,6 +187,8 @@ BlinkOverride::BlinkOverride(AnimationOverrideTarget target, int source) : state
         throw std::invalid_argument("negative blink source");
     state_ = new State(std::move(target), source);
 }
+BlinkOverride::BlinkOverride(AnimationOverrideTarget target, BlinkSource source)
+    : BlinkOverride(std::move(target), BlinkSourceId(source)) {}
 BlinkOverride::~BlinkOverride() {
     delete state_;
 }

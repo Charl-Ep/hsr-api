@@ -1,4 +1,5 @@
 #include "AnimationExitSchema.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 
 namespace hksr::api::detail {
 void* AnimationExitSchema::Build(const std::string& name, const std::vector<void*>& tasks) {
@@ -30,8 +31,7 @@ AnimationExitSchema::Field& AnimationExitSchema::Resolve(const std::string& owne
     const auto dot = owner.rfind('.');
     Require(dot != std::string::npos, "configuration owner must be qualified");
     auto* type = Keep(objects.ManagedType(owner.substr(0, dot).c_str(), owner.substr(dot + 1).c_str()));
-    auto* field = Object(methods.Resolve("System", "RuntimeType", "GetField", "System.Reflection.FieldInfo",
-                                         {"System.String", "System.Reflection.BindingFlags"}),
+    auto* field = Object(hksr::api::detail::ResolveReflectionFieldLookup(methods),
                          type, Text(name), 54);
     Require(field != nullptr, "animation exit configuration field absent");
     const auto actual = metadata.ReadObjectType(field);

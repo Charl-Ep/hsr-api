@@ -30,6 +30,9 @@ CharacterDisplayName OfficialCatalog::ReadCharacterDisplayName(CharacterNameKind
 TextInput OfficialCatalog::ReadAdventureIdentity(const std::string& path) {
     return state_->ReadAdventureIdentity(path);
 }
+AdventureExpressionSources OfficialCatalog::ReadAdventureExpressionSources(const std::string& path) {
+    return state_->ReadAdventureExpressionSources(path);
+}
 PresentationConfigInput OfficialCatalog::ReadPresentationConfig(const std::string& path) {
     return state_->ReadPresentationConfig(path);
 }

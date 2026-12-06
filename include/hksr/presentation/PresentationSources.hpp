@@ -1,6 +1,6 @@
 #pragma once
-#include "../entity/EntityProvenance.hpp"
-#include "effects/EffectRelations.hpp"
+#include <hksr/entity/EntityProvenance.hpp>
+#include <hksr/presentation/effects/EffectRelations.hpp>
 #include <memory>
 
 namespace hksr::api {

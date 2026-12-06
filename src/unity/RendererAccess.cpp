@@ -1,6 +1,7 @@
 #include <hksr/unity/RendererAccess.hpp>
 #include <hksr/native/Invocation.hpp>
 namespace hksr::api {
+RendererAccess::RendererAccess() : RendererAccess(RendererMethods{}) {}
 RendererAccess::RendererAccess(RendererMethods methods)
     : methods_(std::make_shared<const RendererMethods>(std::move(methods))) {}
 RendererAccess::~RendererAccess() = default;
@@ -30,5 +31,14 @@ ObjectResult RendererAccess::Bones(void* renderer) const {
 }
 CallResult RendererAccess::SetBones(void* renderer, void* array) const {
     return native::CallVoid(methods_->set_bones, renderer, array);
+}
+bool RendererAccess::CanOverrideMesh() const {
+    return methods_->get_mesh.code && methods_->set_mesh.code;
+}
+bool RendererAccess::CanOverrideMaterials() const {
+    return methods_->get_materials.code && methods_->set_materials.code;
+}
+bool RendererAccess::CanOverrideBones() const {
+    return methods_->get_bones.code && methods_->set_bones.code;
 }
 }

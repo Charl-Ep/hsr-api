@@ -1,7 +1,7 @@
 #pragma once
-#include "ManagedArrays.hpp"
-#include "ManagedObjects.hpp"
-#include "ManagedRoots.hpp"
+#include <hksr/managed/ManagedArrays.hpp>
+#include <hksr/managed/ManagedObjects.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
 
 namespace hksr::api {
 struct GenericFactoryMethods {

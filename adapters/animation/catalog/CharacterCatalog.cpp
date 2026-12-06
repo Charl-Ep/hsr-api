@@ -1,5 +1,6 @@
 #include "CatalogSchema.hpp"
 #include "CatalogDisplay.hpp"
+#include <hksr/unity/AssetLeases.hpp>
 
 namespace hksr::api::detail {
 TextInput CatalogSchema::ReadTextLanguage() {
@@ -172,6 +173,111 @@ TextInput CatalogSchema::ReadAdventureIdentity(const std::string& path) {
         output.available = true;
     } catch (const std::exception& error) {
         output.error = error.what();
+    }
+    return output;
+}
+AdventureExpressionSources CatalogSchema::ReadAdventureExpressionSources(const std::string& path) {
+    AdventureExpressionSources output;
+    output.path = path;
+    Scope scope(*this);
+    try {
+        auto config = this->Config("AdventureCharacterConfig", path, scope);
+        const auto fields = this->metadata.ReadObjectFields(config);
+        auto read_text = [&](TextInput& target, const char* name) {
+            try {
+                target.value = this->String(config, fields, name);
+                target.available = true;
+            } catch (const std::exception& error) {
+                target.error = error.what();
+                output.issues.push_back({-1, name, error.what()});
+            }
+        };
+        read_text(output.talk_emotion_asset, "TalkEmotionAssetPath");
+        read_text(output.emotion_clip_config_asset, "EmotionClipConfigPath");
+        if (!output.emotion_clip_config_asset.available || output.emotion_clip_config_asset.value.empty())
+            return output;
+        AssetLeases leases(this->references);
+        AssetLeaseId lease_id = 0;
+        struct LeaseGuard {
+            AssetLeases& owner;
+            AssetLeaseId& id;
+            ~LeaseGuard() {
+                if (id && owner.Release(id).complete) {
+                    owner.Forget(id);
+                    id = 0;
+                }
+            }
+        } lease_guard{leases, lease_id};
+        auto* clip_config_path = scope.Keep(this->objects.NewStringUtf8(output.emotion_clip_config_asset.value.c_str()));
+        auto* clip_config_type = scope.Keep(this->objects.ManagedType("RPG.Client", "AvatarEmotionClipConfig"));
+        lease_id = leases.Acquire(clip_config_path, clip_config_type, false);
+        Require(leases.Status(lease_id).ready && leases.Object(lease_id),
+                "AvatarEmotionClipConfig asset lease unavailable");
+        auto* clip_config = leases.Object(lease_id);
+        const auto clip_config_fields = this->metadata.ReadObjectFields(clip_config);
+        auto* emotion_enum_type = scope.Keep(this->objects.ManagedType("RPG.GameCore", "EmotionID"));
+        const auto enum_to_object = this->methods.Resolve("System", "Enum", "ToObject", "System.Object",
+                                                          {"System.Type", "System.Int32"}, MethodKind::Static);
+        const auto enum_name = this->methods.Resolve("System", "Enum", "GetName", "System.String",
+                                                     {"System.Type", "System.Object"}, MethodKind::Static);
+        Method photo_row_lookup{};
+        try {
+            photo_row_lookup = this->methods.Resolve("", catalog_bindings::photo_emotion_table,
+                                                     catalog_bindings::photo_emotion_row,
+                                                     "RPG.GameCore.PhotoGraphConfigRow", {"RPG.GameCore.EmotionID"},
+                                                     MethodKind::Static);
+        } catch (const std::exception& error) {
+            output.issues.push_back({-1, "PhotoGraphConfigRow lookup", error.what()});
+        }
+        CatalogDisplay display(*this);
+        std::set<std::string> seen;
+        auto rows = this->Rows<OfficialExpressionClip>(
+            clip_config, clip_config_fields, "Entries",
+            [&](void* row, const auto& row_fields, int index) {
+                Scope entry_scope(*this);
+                OfficialExpressionClip clip;
+                const auto emotion_id =
+                    Read<std::int32_t>(row, Field(row_fields, "EmotionID", "RPG.GameCore.EmotionID"));
+                clip.clip_path = this->String(row, row_fields, "EmotionClipPath");
+                auto* boxed_id = entry_scope.Keep(this->Call(enum_to_object, emotion_enum_type, emotion_id));
+                auto name_res = this->Call(enum_name, emotion_enum_type, boxed_id);
+                Require(name_res.call.returned, "EmotionID enum name lookup failed");
+                if (name_res.object) {
+                    entry_scope.Keep(name_res);
+                    clip.id = this->Text(name_res.object);
+                } else {
+                    clip.id = std::to_string(emotion_id);
+                }
+                clip.display_name = clip.id;
+                if (clip.id == "Default" || clip.clip_path.empty())
+                    return OfficialExpressionClip{};
+                if (photo_row_lookup.code) {
+                    try {
+                        auto photo_row = this->Call(photo_row_lookup, emotion_id);
+                        if (photo_row.call.returned && photo_row.object) {
+                            auto* kept_row = entry_scope.Keep(photo_row);
+                            const auto localized = display.Localize(kept_row, "EmotionName");
+                            if (!localized.empty())
+                                clip.display_name = localized;
+                        }
+                    } catch (const std::exception& error) {
+                        output.issues.push_back({index, "PhotoGraphConfigRow EmotionName", error.what()});
+                    }
+                }
+                return clip;
+            });
+        for (const auto& issue : rows.issues)
+            output.issues.push_back(issue);
+        for (auto& clip : rows.rows) {
+            if (!clip.id.empty() && !clip.clip_path.empty() && seen.insert(clip.id).second)
+                output.clip_poses.push_back(std::move(clip));
+        }
+    } catch (const std::exception& error) {
+        if (!output.talk_emotion_asset.available && output.talk_emotion_asset.error.empty())
+            output.talk_emotion_asset.error = error.what();
+        if (!output.emotion_clip_config_asset.available && output.emotion_clip_config_asset.error.empty())
+            output.emotion_clip_config_asset.error = error.what();
+        output.issues.push_back({-1, "AdventureExpressionSources", error.what()});
     }
     return output;
 }

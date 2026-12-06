@@ -31,4 +31,16 @@ EntityAccessMethods ResolveEntityAccessMethods(MethodResolver& source) {
                                {"RPG.GameCore.GameEntity", "RPG.GameCore.GameEntity"});
     return out;
 }
+namespace detail {
+EntityKind ClassifyEntityKind(int raw) {
+    if (raw == 1)
+        return EntityKind::Avatar;
+    if (raw == 2)
+        return EntityKind::Monster;
+    return EntityKind::Other;
+}
+EntityAliveState ClassifyEntityAliveState(int raw) {
+    return raw == 1 ? EntityAliveState::Alive : EntityAliveState::Other;
+}
+} // namespace detail
 }

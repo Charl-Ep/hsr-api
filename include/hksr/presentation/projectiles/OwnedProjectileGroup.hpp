@@ -1,5 +1,5 @@
 #pragma once
-#include "ProjectileInputs.hpp"
+#include <hksr/presentation/projectiles/ProjectileInputs.hpp>
 #include <hksr/entity/EntityLifecycle.hpp>
 #include <hksr/math/SpatialTypes.hpp>
 #include <hksr/managed/ManagedArrays.hpp>

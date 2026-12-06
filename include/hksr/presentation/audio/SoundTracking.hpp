@@ -1,5 +1,5 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <memory>
 
 namespace hksr::api {
@@ -29,6 +29,7 @@ class HKSR_API SoundTracking {
     SoundTracking& operator=(const SoundTracking&) = delete;
     SoundPresence Observe(void* manager, std::uint32_t logical_id, void* callback, void* emitter);
     CallResult Stop(void* manager, std::uint32_t logical_id, void* callback, void* emitter);
+    CallResult Stop(void* manager, std::uint32_t logical_id, void* callback, void* emitter, int fade_ms);
     bool Close();
 
   private:

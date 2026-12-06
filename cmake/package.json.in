@@ -1,6 +1,8 @@
 {
   "package": "HksrApi",
   "version": "@PROJECT_VERSION@",
+  "display_version": "@HKSR_API_DISPLAY_VERSION@",
+  "build_id": "@HKSR_API_BUILD_ID@",
   "interface_generation": @HKSR_API_INTERFACE_GENERATION@,
   "platform": "win64",
   "toolset": "msvc@MSVC_TOOLSET_VERSION@",

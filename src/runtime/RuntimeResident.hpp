@@ -4,6 +4,4 @@
 namespace hksr::api::detail {
 // Only the shared process RuntimeHost's provider can acquire this lease.
 std::shared_ptr<RuntimeMetadata> RetainRuntimeMetadata(RuntimeMetadata&);
-// Existing engine frame delivery calls this even after the client stopped.
-void ServiceRetiredPresentations() noexcept;
-}
+} // namespace hksr::api::detail

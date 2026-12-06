@@ -77,7 +77,7 @@ void OwnCall(Method method, void* object) {
 void ObserveMouseModeOwners(const MouseModeMethods& m) {
     auto& s = Observer::Get();
     s.offset = m.forced_offset;
-    s.hooks.Install({{"Mouse.Force", m.force.code, detail::MouseModeThunk<Observer, 0>::Address()},
+    s.hooks.Bind({{"Mouse.Force", m.force.code, detail::MouseModeThunk<Observer, 0>::Address()},
                      {"Mouse.SDKForce", m.force_sdk.code, detail::MouseModeThunk<Observer, 1>::Address()},
                      {"Mouse.Close", m.close.code, detail::MouseModeThunk<Observer, 2>::Address()}});
 }
@@ -107,6 +107,7 @@ std::string MouseModeLease::Status() const {
 void MouseModeLease::Service(bool requested) {
     auto& s = *state_;
     try {
+        if (requested) Observer::Get().hooks.RequireReady();
         if (!s.object) {
             if (!requested)
                 return;

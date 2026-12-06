@@ -1,12 +1,41 @@
 #include "../support/NativeMetadataFixture.hpp"
+#include "../../src/managed/ReflectionFieldMethods.hpp"
 #include "../../src/metadata/MetadataTypeIndex.hpp"
 #include "../../src/metadata/InstanceField.hpp"
+#include "../../src/model/SpringCollectHost.hpp"
+#include "../../adapters/model/SpringCollectBindings.hpp"
 #include "../../adapters/world/WorldFrameBindings.hpp"
 #include <hksr/native/MetadataProvider.hpp>
+#include "runtime/DiagnosticTrace.hpp"
 #include <hksr/presentation/PresentationContext.hpp>
 #include <hksr/runtime/RuntimeHost.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <algorithm>
+
+namespace {
+volatile int g_spring_test_collect_calls = 0;
+volatile int g_spring_test_coupled_calls = 0;
+
+__declspec(noinline) void __fastcall FakeSpringTaskCollect(void* task, void*) {
+    if (task)
+        g_spring_test_collect_calls = g_spring_test_collect_calls + 1;
+}
+
+__declspec(noinline) void __fastcall FakeSpringCoupledSample(void* packet, void*, void*) {
+    g_spring_test_coupled_calls = g_spring_test_coupled_calls + 1;
+    if (!packet)
+        return;
+    hksr::api::detail::SpringRotation* rots = nullptr;
+    std::int32_t count = 0;
+    std::memcpy(&rots, static_cast<const char*>(packet) + 0x40, sizeof(rots));
+    std::memcpy(&count, static_cast<const char*>(packet) + 0x48, sizeof(count));
+    if (!rots || count <= 0)
+        return;
+    const hksr::api::detail::SpringRotation drifted{0.5f, 0.5f, 0.5f, 0.5f};
+    for (std::int32_t i = 0; i < count; ++i)
+        rots[i] = drifted;
+}
+} // namespace
 
 using namespace hksr::test;
 void TestNativeMetadataReader() {
@@ -39,7 +68,16 @@ void TestNativeMetadataReader() {
     NativeMetadataReader reader(connection);
     int class_a, class_b;
     classes = {&class_a, &class_a, &class_b};
-    const auto types = reader.ReadTypes();
+    std::vector<RuntimeDiagnostic> diagnostics;
+    std::vector<NativeType> types;
+    {
+        DiagnosticSession session([&](const auto& event) { diagnostics.push_back(event); });
+        types = reader.ReadTypes();
+    }
+    Check(std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& event) {
+        return event.operation == "metadata.image.enumerate" && event.phase == RuntimeDiagnosticPhase::End &&
+               event.detail.find("types=2") != std::string::npos;
+    }));
     Check(types.size() == 2 && types[0].type == &class_a && types[1].type == &class_b);
     // Same name in different runtime classes is preserved, not overwritten.
     Check(types[0].name == types[1].name);
@@ -240,7 +278,7 @@ void TestNativeMetadataReader() {
         const auto free = +[](int, void*) {};
         bindings.references = {{Pointer(retain), &class_a}, {Pointer(target), &class_a}, {Pointer(free), &class_a}};
         hksr::api::PresentationContext context(*partial_provider, bindings);
-        context.Prepare(*partial_provider, {}, {}, {});
+        context.Prepare(*partial_provider, {}, {});
         const auto& errors = context.BindingErrors();
         Check(!errors.empty());
         const auto timing = std::find_if(errors.begin(), errors.end(), [](const auto& error) {
@@ -418,6 +456,285 @@ void TestNativeMetadataReader() {
     repeated_field = false;
     child_field = original_child;
     field_inventory.clear();
+    // Concrete FieldInfo reflection resolution: abstract GetValue/get_FieldType on base FieldInfo
+    // must fail direct base lookup, while hierarchy lookup on a concrete runtime field object
+    // resolves GetValue/get_FieldType from the concrete subtype and SetValue(obj, obj) from FieldInfo.
+    {
+        auto refl_conn = connection;
+        static std::vector<FakeMethod*> base_methods, derived_methods;
+        FakeMethod base_get{};
+        base_get.code = nullptr;
+        base_get.flags = 6;
+        base_get.name = "GetValue";
+        base_get.result = "System.Object";
+        base_get.parameters = {"System.Object"};
+        FakeMethod base_type{};
+        base_type.code = nullptr;
+        base_type.flags = 6;
+        base_type.name = "get_FieldType";
+        base_type.result = "System.Type";
+        FakeMethod base_set{};
+        base_set.code = &executable;
+        base_set.flags = 6;
+        base_set.name = "SetValue";
+        base_set.result = "System.Void";
+        base_set.parameters = {"System.Object", "System.Object"};
+        FakeMethod derived_get = base_get;
+        derived_get.code = &executable;
+        FakeMethod derived_type = base_type;
+        derived_type.code = &executable;
+        base_methods = {&base_get, &base_type, &base_set};
+        derived_methods = {&derived_get, &derived_type};
+        refl_conn.functions.class_get_namespace = Pointer(+[](void*) -> const char* { return "System.Reflection"; });
+        refl_conn.functions.class_get_name =
+            Pointer(+[](void* klass) -> const char* { return klass == &parent_class ? "FieldInfo" : "MonoField"; });
+        refl_conn.functions.class_get_methods = Pointer(+[](void* klass, void** it) -> void* {
+            const auto& list = klass == &parent_class ? base_methods : derived_methods;
+            const auto index = reinterpret_cast<std::uintptr_t>(*it);
+            *it = reinterpret_cast<void*>(index + 1);
+            return index < list.size() ? list[index] : nullptr;
+        });
+        classes = {&parent_class, &class_a};
+        auto refl_provider = native::MetadataProvider::Open(refl_conn);
+        bool abstract_get_failed = false;
+        try {
+            refl_provider->Resolve("System.Reflection", "FieldInfo", "GetValue", "System.Object", {"System.Object"});
+        } catch (const std::runtime_error&) {
+            abstract_get_failed = true;
+        }
+        bool abstract_type_failed = false;
+        try {
+            refl_provider->Resolve("System.Reflection", "FieldInfo", "get_FieldType", "System.Type", {});
+        } catch (const std::runtime_error&) {
+            abstract_type_failed = true;
+        }
+        Check(abstract_get_failed && abstract_type_failed);
+        FakeObject mono_field_obj{&class_a};
+        const auto resolved = detail::ResolveReflectionFieldAccessMethods(*refl_provider, &mono_field_obj);
+        Check(resolved.get_value.metadata == &derived_get && resolved.get_value.code == &executable);
+        Check(resolved.get_field_type.metadata == &derived_type && resolved.get_field_type.code == &executable);
+        Check(resolved.set_value.metadata == &base_set && resolved.set_value.code == &executable);
+    }
+    // Coupled & Standalone Spring authored rest-pose injection via DJDBDBIIBNM.Collect + CANPMKJJJNK.CHMGFKCEPPF:
+    // verifies mutual-exclusion bone lists (BJPKCHPDJBO.IFBNCKCIAAG vs DJDBDBIIBNM.EEBHGENEICK), worker-thread
+    // rotation overwrite, buffer rebuild, clean unregister, and fail-visible mode checks.
+    {
+        static int cls_task, cls_driver, cls_packet, cls_ik, cls_job, cls_holder, cls_helper;
+        static std::vector<FakeMethod*> m_task, m_helper, m_empty;
+        static std::vector<FakeField*> f_task, f_driver, f_packet, f_ik, f_job, f_holder, f_empty;
+        FakeMethod collect_m{};
+        collect_m.code = Pointer(&FakeSpringTaskCollect);
+        collect_m.flags = 6;
+        collect_m.name = "Collect";
+        collect_m.result = "System.Void";
+        FakeMethod coupled_m{};
+        coupled_m.code = Pointer(&FakeSpringCoupledSample);
+        coupled_m.flags = 0x16;
+        coupled_m.name = "CHMGFKCEPPF";
+        coupled_m.result = "System.Void";
+        coupled_m.parameters = {"PFDHDMPMEGE&", "RootMotion.IKJob.IKTransformRef[]"};
+        m_task = {&collect_m};
+        m_helper = {&coupled_m};
+        m_empty.clear();
+
+        FakeField tf_mgr{"MMGDBGOIJEC", "UnityChan.SpringManager", 0x18};
+        FakeField tf_tr{"EEBHGENEICK", "System.Collections.Generic.List<UnityEngine.Transform>", 0x20};
+        FakeField tf_ik{"CLGLOGJNKOI", "BCKLNJEBKLK", 0x30};
+        FakeField tf_drv{"DNOOKOOHLIA", "OKIPLLDOPCA", 0x60};
+        FakeField df_pkt{"ICLIBPOMLHA", "PFDHDMPMEGE", 0x10};
+        FakeField pf_rot{"OKPLAHOLOKL", "Unity.Collections.NativeArray<UnityEngine.Quaternion>", 0x50};
+        FakeField ikf_job{"COKDGBEABHP", "BJPKCHPDJBO", 0x28};
+        FakeField jf_hold{"APPIHABBCGK", "PKIIEFHDOKD", 0x10};
+        FakeField jf_tr{"IFBNCKCIAAG", "System.Collections.Generic.List<UnityEngine.Transform>", 0x28};
+        FakeField hf_pkt{"NFJFMDNNBIG", "PFDHDMPMEGE", 0x10};
+        f_task = {&tf_mgr, &tf_tr, &tf_ik, &tf_drv};
+        f_driver = {&df_pkt};
+        f_packet = {&pf_rot};
+        f_ik = {&ikf_job};
+        f_job = {&jf_hold, &jf_tr};
+        f_holder = {&hf_pkt};
+        f_empty.clear();
+
+        auto spring_conn = connection;
+        spring_conn.executable = [](void* code) {
+            return code == Pointer(&FakeSpringTaskCollect) || code == Pointer(&FakeSpringCoupledSample);
+        };
+        spring_conn.functions.class_get_namespace = Pointer(+[](void*) -> const char* { return ""; });
+        spring_conn.functions.class_get_name = Pointer(+[](void* k) -> const char* {
+            if (k == &cls_task) return "DJDBDBIIBNM";
+            if (k == &cls_driver) return "OKIPLLDOPCA";
+            if (k == &cls_packet) return "PFDHDMPMEGE";
+            if (k == &cls_ik) return "BCKLNJEBKLK";
+            if (k == &cls_job) return "BJPKCHPDJBO";
+            if (k == &cls_holder) return "PKIIEFHDOKD";
+            return "CANPMKJJJNK";
+        });
+        spring_conn.functions.class_get_parent = Pointer(+[](void*, void*) -> void* { return nullptr; });
+        spring_conn.functions.class_get_methods = Pointer(+[](void* k, void** it) -> void* {
+            const auto& list = (k == &cls_task) ? m_task : (k == &cls_helper) ? m_helper : m_empty;
+            const auto index = reinterpret_cast<std::uintptr_t>(*it);
+            *it = reinterpret_cast<void*>(index + 1);
+            return index < list.size() ? list[index] : nullptr;
+        });
+        spring_conn.functions.class_get_fields = Pointer(+[](void* k, void** it) -> void* {
+            const auto& list = (k == &cls_task)     ? f_task
+                               : (k == &cls_driver) ? f_driver
+                               : (k == &cls_packet) ? f_packet
+                               : (k == &cls_ik)     ? f_ik
+                               : (k == &cls_job)    ? f_job
+                               : (k == &cls_holder) ? f_holder
+                                                    : f_empty;
+            const auto index = reinterpret_cast<std::uintptr_t>(*it);
+            *it = reinterpret_cast<void*>(index + 1);
+            return index < list.size() ? list[index] : nullptr;
+        });
+        classes = {&cls_task, &cls_driver, &cls_packet, &cls_ik, &cls_job, &cls_holder, &cls_helper};
+        auto spring_provider = native::MetadataProvider::Open(spring_conn);
+
+        int fake_manager = 0, bone0 = 0, bone1 = 0;
+        alignas(16) unsigned char arr_buf[0x40]{};
+        void* bone0_ptr = &bone0;
+        void* bone1_ptr = &bone1;
+        std::memcpy(arr_buf + 0x20, &bone0_ptr, sizeof(void*));
+        std::memcpy(arr_buf + 0x28, &bone1_ptr, sizeof(void*));
+        alignas(16) unsigned char list_buf[0x28]{};
+        void* items_ptr = arr_buf;
+        std::int32_t list_count = 2;
+        std::memcpy(list_buf + 0x10, &items_ptr, sizeof(void*));
+        std::memcpy(list_buf + 0x18, &list_count, sizeof(list_count));
+
+        detail::SpringRotation rots_v1[2]{};
+        detail::SpringRotation rots_v2[2]{};
+        detail::SpringRotation other_rots[2]{};
+        detail::SpringRotation standalone_rots[2]{{0.5f, 0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f, 0.5f}};
+
+        alignas(16) unsigned char holder_buf[0x80]{};
+        alignas(16) unsigned char driver_buf[0x80]{};
+        alignas(16) unsigned char other_packet[0x60]{};
+        auto set_packet = [](unsigned char* pkt, detail::SpringRotation* ptr, std::int32_t n) {
+            std::memcpy(pkt + 0x40, &ptr, sizeof(ptr));
+            std::memcpy(pkt + 0x48, &n, sizeof(n));
+        };
+        set_packet(holder_buf + 0x10, rots_v1, 2);
+        set_packet(driver_buf + 0x10, standalone_rots, 2);
+        set_packet(other_packet, other_rots, 2);
+
+        // Coupled fixture: BJPKCHPDJBO.IFBNCKCIAAG holds the bone list; DJDBDBIIBNM.EEBHGENEICK & DNOOKOOHLIA are NULL.
+        alignas(16) unsigned char job_buf[0x40]{};
+        void* holder_ptr = holder_buf;
+        void* list_ptr = list_buf;
+        std::memcpy(job_buf + 0x10, &holder_ptr, sizeof(void*));
+        std::memcpy(job_buf + 0x28, &list_ptr, sizeof(void*));
+        alignas(16) unsigned char ik_buf[0x38]{};
+        void* job_ptr = job_buf;
+        std::memcpy(ik_buf + 0x28, &job_ptr, sizeof(void*));
+        alignas(16) unsigned char coupled_task_buf[0x70]{};
+        void* mgr_ptr = &fake_manager;
+        void* ik_ptr = ik_buf;
+        std::memcpy(coupled_task_buf + 0x18, &mgr_ptr, sizeof(void*));
+        std::memcpy(coupled_task_buf + 0x30, &ik_ptr, sizeof(void*));
+
+        // Standalone fixture: DJDBDBIIBNM.EEBHGENEICK & DNOOKOOHLIA populated; CLGLOGJNKOI is NULL.
+        alignas(16) unsigned char standalone_task_buf[0x70]{};
+        void* driver_ptr = driver_buf;
+        std::memcpy(standalone_task_buf + 0x18, &mgr_ptr, sizeof(void*));
+        std::memcpy(standalone_task_buf + 0x20, &list_ptr, sizeof(void*));
+        std::memcpy(standalone_task_buf + 0x60, &driver_ptr, sizeof(void*));
+
+        const auto contract_dbg = detail::ResolveSpringCollectContract(*spring_provider);
+        const auto layout_dbg = detail::ResolveSpringAuthoredPoseLayout(*spring_provider);
+        Check(contract_dbg.coupled_sample.code != nullptr && contract_dbg.coupled_sample_error.empty());
+        Check(layout_dbg.standalone.available && layout_dbg.coupled.available &&
+              layout_dbg.coupled.transforms_offset == 0x28);
+
+        const detail::SpringRotation authored{0.f, 0.f, 0.f, 1.f};
+        auto unregister = detail::RegisterSpringAuthoredPose(*spring_provider, &fake_manager, {{&bone1, authored}},
+                                                             detail::SpringPoseMode::Coupled);
+        using CollectFn = void(__fastcall*)(void*, void*);
+        using CoupledFn = void(__fastcall*)(void*, void*, void*);
+        CollectFn volatile call_collect = &FakeSpringTaskCollect;
+        CoupledFn volatile call_coupled = &FakeSpringCoupledSample;
+        call_collect(coupled_task_buf, nullptr);
+        call_coupled(holder_buf + 0x10, nullptr, nullptr);
+        if (rots_v1[0][0] != 0.5f || rots_v1[0][3] != 0.5f)
+            throw std::runtime_error("coupled spring corrupted unregistered bone0");
+        if (rots_v1[1][0] != 0.f || rots_v1[1][3] != 1.f)
+            throw std::runtime_error("coupled spring did not inject authored pose into rots_v1[1]: collect=" +
+                                     std::to_string(g_spring_test_collect_calls) +
+                                     " coupled=" + std::to_string(g_spring_test_coupled_calls) +
+                                     " rot1=" + std::to_string(rots_v1[1][0]));
+
+        // Official/unregistered buffer must stay untouched.
+        call_coupled(other_packet, nullptr, nullptr);
+        if (other_rots[1][0] != 0.5f || other_rots[1][3] != 0.5f)
+            throw std::runtime_error("coupled spring modified unregistered buffer");
+
+        // Buffer reallocation (e.g. ResetAfterPlacement) automatically refreshes on next Collect.
+        set_packet(holder_buf + 0x10, rots_v2, 2);
+        call_collect(coupled_task_buf, nullptr);
+        call_coupled(holder_buf + 0x10, nullptr, nullptr);
+        if (rots_v2[0][0] != 0.5f || rots_v2[1][0] != 0.f || rots_v2[1][3] != 1.f)
+            throw std::runtime_error("coupled spring did not refresh after buffer reallocation");
+
+        // Unregister cleanly stops coupled injection.
+        unregister();
+        call_coupled(holder_buf + 0x10, nullptr, nullptr);
+        if (rots_v2[1][0] != 0.5f || rots_v2[1][3] != 0.5f)
+            throw std::runtime_error("coupled spring continued injecting after unregister");
+
+        // Standalone path uses DJDBDBIIBNM.EEBHGENEICK & DNOOKOOHLIA directly on main thread.
+        auto unregister_standalone = detail::RegisterSpringAuthoredPose(
+            *spring_provider, &fake_manager, {{&bone1, authored}}, detail::SpringPoseMode::Standalone);
+        call_collect(standalone_task_buf, nullptr);
+        Check(standalone_rots[0][0] == 0.5f && standalone_rots[0][3] == 0.5f);
+        Check(standalone_rots[1][0] == 0.f && standalone_rots[1][3] == 1.f);
+        unregister_standalone();
+
+        // Fail-visible negative checks: missing BJPKCHPDJBO.IFBNCKCIAAG rejects Coupled without blocking Standalone.
+        f_job = {&jf_hold};
+        auto no_coupled_tr = native::MetadataProvider::Open(spring_conn);
+        const auto no_coupled_layout = detail::ResolveSpringAuthoredPoseLayout(*no_coupled_tr);
+        Check(!no_coupled_layout.coupled.available && !no_coupled_layout.coupled.error.empty() &&
+              no_coupled_layout.standalone.available);
+        bool coupled_rejected = false;
+        try {
+            (void)detail::RegisterSpringAuthoredPose(*no_coupled_tr, &fake_manager, {{&bone1, authored}},
+                                                     detail::SpringPoseMode::Coupled);
+        } catch (const std::runtime_error&) {
+            coupled_rejected = true;
+        }
+        Check(coupled_rejected);
+        auto standalone_ok = detail::RegisterSpringAuthoredPose(*no_coupled_tr, &fake_manager, {{&bone1, authored}},
+                                                                detail::SpringPoseMode::Standalone);
+        standalone_ok();
+
+        // Missing DJDBDBIIBNM.EEBHGENEICK rejects Standalone without blocking Coupled.
+        f_job = {&jf_hold, &jf_tr};
+        f_task = {&tf_mgr, &tf_ik, &tf_drv};
+        auto no_standalone_tr = native::MetadataProvider::Open(spring_conn);
+        const auto no_standalone_layout = detail::ResolveSpringAuthoredPoseLayout(*no_standalone_tr);
+        Check(!no_standalone_layout.standalone.available && !no_standalone_layout.standalone.error.empty() &&
+              no_standalone_layout.coupled.available);
+        bool standalone_rejected = false;
+        try {
+            (void)detail::RegisterSpringAuthoredPose(*no_standalone_tr, &fake_manager, {{&bone1, authored}},
+                                                     detail::SpringPoseMode::Standalone);
+        } catch (const std::runtime_error&) {
+            standalone_rejected = true;
+        }
+        Check(standalone_rejected);
+        auto coupled_ok = detail::RegisterSpringAuthoredPose(*no_standalone_tr, &fake_manager, {{&bone1, authored}},
+                                                             detail::SpringPoseMode::Coupled);
+        coupled_ok();
+
+        // Missing CANPMKJJJNK.CHMGFKCEPPF reports coupled_sample_error cleanly without breaking Collect contract.
+        f_task = {&tf_mgr, &tf_tr, &tf_ik, &tf_drv};
+        m_helper.clear();
+        auto no_coupled_fn = native::MetadataProvider::Open(spring_conn);
+        const auto no_coupled_contract = detail::ResolveSpringCollectContract(*no_coupled_fn);
+        Check(no_coupled_contract.collect.code != nullptr && no_coupled_contract.coupled_sample.code == nullptr &&
+              !no_coupled_contract.coupled_sample_error.empty());
+    }
     classes = {&class_a, &class_b};
     methods = {&bound, &abstract};
     // No modules in this test process: provider must not load/start the game.

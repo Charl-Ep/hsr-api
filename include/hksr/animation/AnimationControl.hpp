@@ -1,7 +1,7 @@
 #pragma once
 #include <memory>
-#include "../managed/References.hpp"
-#include "../metadata/RuntimeMetadata.hpp"
+#include <hksr/managed/References.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
 #include <string>
 #include <vector>
 
@@ -79,6 +79,7 @@ class AnimationControl {
     HKSR_API CallResult Evaluate(void* animator, float delta_time) const;
     HKSR_API CallResult CrossFade(void* animator, int hash, float normalized_duration, int layer,
                                   float normalized_time = 0) const;
+    HKSR_API bool HasCrossFade() const noexcept;
     HKSR_API BlinkSourceObservation BlinkSource(void* emotion_component, int source) const;
     HKSR_API CallResult SetBlinkSource(void* emotion_component, int source, bool enabled) const;
     // Current official ready consumer uses BuildInAnimParam value 2 (Int16).

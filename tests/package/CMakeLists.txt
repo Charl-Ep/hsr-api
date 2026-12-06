@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(HksrApiPackageConsumer LANGUAGES CXX)
-find_package(HksrApi 4.7.0 CONFIG REQUIRED COMPONENTS abi4)
+find_package(HksrApi 4.7.1 CONFIG REQUIRED COMPONENTS abi5)
 add_executable(consumer main.cpp ../presentation/ContextConsumerCompile.cpp)
 target_link_libraries(consumer PRIVATE Hksr::Api)
 # These switches exercise actual compiler/CRT settings, not mock macros.

@@ -1,5 +1,5 @@
 #pragma once
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <string>

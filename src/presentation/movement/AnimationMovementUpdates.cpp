@@ -140,12 +140,13 @@ AnimationMovementUpdates::AnimationMovementUpdates(Method update, AnimationMovem
         if (r.target && r.target != update.code)
             throw std::logic_error("movement evaluator binding changed in this process");
         if (!r.target) {
-            r.hooks.Install({{"animation movement evaluation", update.code,
+            r.hooks.Bind({{"animation movement evaluation", update.code,
                               reinterpret_cast<void*>(&detail::MovementUpdateBridge<&State::Update>)}});
             r.target = update.code;
         }
     }
     auto s = std::make_unique<State>(binding, owner, component, graph);
+    r.hooks.RequireReady();
     std::lock_guard<std::mutex> lock(r.mutex);
     if (!r.watched.emplace(component, s.get()).second)
         throw std::logic_error("movement component already observed by another request");

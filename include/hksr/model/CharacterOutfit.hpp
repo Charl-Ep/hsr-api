@@ -1,6 +1,6 @@
 #pragma once
-#include "../entity/EntityAccess.hpp"
-#include "../managed/ManagedRoots.hpp"
+#include <hksr/entity/EntityAccess.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
 #include <memory>
 
 namespace hksr::api {

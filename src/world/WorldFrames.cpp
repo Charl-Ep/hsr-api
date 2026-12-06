@@ -58,14 +58,14 @@ void Deliver(GameWorld* world, float dt) {
     }
 }
 }
-void InstallWorldFrameHook(const WorldFrameMethods& methods, WorldFrameSink sink) {
+void BindWorldFrameHook(const WorldFrameMethods& methods, WorldFrameSink sink) {
     if (detail::WorldFrameBridgePending())
         throw std::logic_error("world-frame hook already installed");
     if (!methods.late_update.code || !sink.consume)
         throw std::invalid_argument("world hook needs a target and consumer");
     bindings = methods;
     receiver = sink;
-    detail::InstallWorldFrameBridge(methods.late_update, Deliver);
+    detail::BindWorldFrameBridge(methods.late_update, Deliver);
 }
 void RemoveWorldFrameHookAtQuiescentPoint() {
     detail::RemoveWorldFrameBridgeAtQuiescentPoint();

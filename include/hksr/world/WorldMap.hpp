@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "WorldFrames.hpp"
+#include <hksr/world/WorldFrames.hpp>
 #include <array>
 
 namespace hksr::api {

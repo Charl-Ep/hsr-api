@@ -1,14 +1,16 @@
 #pragma once
-#include "../Export.hpp"
-#include "../presentation/hits/HitGeometry.hpp"
-#include "AnimationParameter.hpp"
-#include "HitDirection.hpp"
-#include "../world/WorldPlacement.hpp"
-#include "../unity/SceneObjects.hpp"
+#include <hksr/Export.hpp>
+#include <hksr/presentation/hits/HitGeometry.hpp>
+#include <hksr/animation/AnimationParameter.hpp>
+#include <hksr/animation/ClipPlayback.hpp>
+#include <hksr/animation/HitDirection.hpp>
+#include <hksr/world/WorldPlacement.hpp>
+#include <hksr/unity/SceneObjects.hpp>
 #include <functional>
 #include <optional>
 
 namespace hksr::api {
+namespace detail { class IndependentClips; }
 struct EntityToken;
 struct ReferenceMethods;
 class EntityAccess;
@@ -43,6 +45,15 @@ class HKSR_API ActorAnimationSession {
     const AnimationControl& Control() const;
     const ProfileInputs& Inputs() const;
     AnimationResources& Resources();
+    // Engine-thread clip playback on this actor's current Animator. An empty
+    // successor uses loop_override when provided, otherwise the clip's native loop setting.
+    void PlayClips(void* animator, const std::string& start_path, const std::string& loop_path,
+                   std::optional<bool> apply_root_motion = std::nullopt,
+                   std::optional<bool> loop_override = std::nullopt, float blend_in_seconds = 0.f);
+    ClipPlaybackSample AdvanceClips(void* animator, double playback_rate);
+    ClipPlaybackSample BlendClips(float successor_weight, bool retire_start);
+    void StopClips();
+    void StopClips(float fade_out_seconds);
     // Available on sessions returned by a prepared PresentationContext. Engine
     // thread only; binds this owned actor and its current model for the call.
     AnimationParameterResult SetParameter(GameWorld*, const AnimationParameter&,
@@ -63,6 +74,7 @@ class HKSR_API ActorAnimationSession {
     using ParameterWriter =
         std::function<AnimationParameterResult(GameWorld*, const AnimationParameter&, AnimationParameterPropagation)>;
     void BindParameters(ParameterWriter);
+    void BindClips(std::function<std::unique_ptr<detail::IndependentClips>()>);
     struct State;
     State* state_;
 };

@@ -1,7 +1,7 @@
 #pragma once
-#include "../../metadata/RuntimeMetadata.hpp"
-#include "../../managed/ManagedRoots.hpp"
-#include "../../world/WorldPlacement.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/managed/ManagedRoots.hpp>
+#include <hksr/world/WorldPlacement.hpp>
 #include <optional>
 #include <functional>
 

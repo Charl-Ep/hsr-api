@@ -10,6 +10,8 @@ struct EntityLifecycleCallbacks {
     EntityToken (*disposing)(GameEntity*) = nullptr;
     void (*disposed)(GameEntity*, EntityToken) = nullptr;
 };
-void InstallEntityLifecycleBridge(const std::array<Method, 3>&, EntityLifecycleCallbacks);
+void BindEntityLifecycleBridge(const std::array<Method, 3>&, EntityLifecycleCallbacks);
 void RemoveEntityLifecycleBridgeAtQuiescentPoint();
+void RequireEntityLifecycleBridge();
+bool EntityLifecycleBridgeReady();
 }

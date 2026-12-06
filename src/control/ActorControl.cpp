@@ -105,13 +105,11 @@ struct PlacementCallbacks {
     }
 };
 }
-void InstallMovementPlacement(const ActorControlMethods& methods) {
-    if (hooks.Pending())
-        throw std::logic_error("movement placement already installed");
+void BindMovementPlacement(const ActorControlMethods& methods) {
     if (!methods.flush.code || !methods.place.code)
         throw std::runtime_error("movement placement methods unavailable");
     movement = methods;
-    hooks.Install({{"AdventureCharacterController.FlushMovementThreadData", methods.flush.code,
+    hooks.Bind({{"actor.movement_placement_flush", methods.flush.code,
                     detail::PlacementBoundaryThunk<PlacementCallbacks>::Address()}});
 }
 void RemoveMovementPlacementAtQuiescentPoint() {
@@ -123,7 +121,8 @@ void RemoveMovementPlacementAtQuiescentPoint() {
 }
 std::shared_ptr<PlacementWrite> QueueMovementPlacement(EntityToken owner, void* controller, Position3 position,
                                                        Rotation4 rotation, std::optional<bool> snap_to_ground) {
-    if (!hooks.Pending() || !controller || !owner.entity || !owner.generation)
+    hooks.RequireReady();
+    if (!controller || !owner.entity || !owner.generation)
         throw std::runtime_error("movement placement boundary unavailable");
     if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
         !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) ||
@@ -230,6 +229,20 @@ CallResult ActorControl::NavigationGround(void* value, bool enabled) const {
 CallResult ActorControl::Automatic(void* value, bool enabled) const {
     return value ? native::CallVoid(methods_->set_look_enabled, value, enabled) : CallResult{};
 }
+bool ActorControl::SupportsAutoGazeCandidates() const {
+    return methods_->add_look_candidate.code != nullptr && methods_->remove_look_candidate.code != nullptr;
+}
+CallResult ActorControl::AddAutoGazeCandidate(void* driver, GameEntity* target, std::int32_t source,
+                                              void* attach_name) const {
+    return driver && target && methods_->add_look_candidate.code
+               ? native::CallVoid(methods_->add_look_candidate, driver, target, source, attach_name)
+               : CallResult{};
+}
+CallResult ActorControl::RemoveAutoGazeCandidate(void* driver, GameEntity* target, std::int32_t source) const {
+    return driver && target && methods_->remove_look_candidate.code
+               ? native::CallVoid(methods_->remove_look_candidate, driver, target, source, true)
+               : CallResult{};
+}
 CallResult ActorControl::Follow(void* value, void* target) const {
     return value && target ? native::CallVoid(methods_->follow, value, target, true, false, static_cast<void*>(nullptr))
                            : CallResult{};
@@ -254,5 +267,18 @@ CallResult ActorControl::Turn(void* value, float yaw, float duration) const {
 void ActorControl::BindMono(ObjectMetadata& metadata, void* mono) {
     auto updated = detail::BindControlMono(*methods_, metadata, mono);
     methods_ = std::make_shared<const ActorControlMethods>(std::move(updated));
+}
+CallResult ActorControl::PlaceTransform(void* transform, Position3 position, Rotation4 rotation) const {
+    return transform ? native::CallVoid(methods_->place_transform, transform, &position, &rotation) : CallResult{};
+}
+CallResult ActorControl::SetTransformRotation(void* transform, Rotation4 rotation) const {
+    return transform && methods_->set_rotation.code
+               ? native::CallVoid(methods_->set_rotation, transform, &rotation)
+               : CallResult{};
+}
+CallResult ActorControl::SetTransformPosition(void* transform, Position3 position) const {
+    return transform && methods_->set_world_pos.code
+               ? native::CallVoid(methods_->set_world_pos, transform, &position)
+               : CallResult{};
 }
 }

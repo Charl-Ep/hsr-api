@@ -41,6 +41,7 @@ class AbilitySchema {
         : s(source), types(relation), scope(owner) {}
     bool IsConfigType(const std::string& qualified);
     bool IsConfigObject(void* object);
+    static bool IsSerialBranch(const std::string& owner, const std::string& field);
     AbilityNodeInput ReadNode(void* object, std::vector<DeclaredField>& fields);
     Method LoadMethod();
 };

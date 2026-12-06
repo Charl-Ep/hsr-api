@@ -6,9 +6,10 @@ namespace hksr::api {
 ActorControlMethods ResolveActorControlMethods(MethodResolver& source) {
     ActorControlMethods out;
     auto get = [&](const char* ns, const char* type, const char* name, const char* result,
-                   std::initializer_list<const char*> params = std::initializer_list<const char*>{}) {
+                   std::initializer_list<const char*> params = std::initializer_list<const char*>{},
+                   MethodKind kind = MethodKind::Instance) {
         try {
-            return source.Resolve(ns, type, name, result, params);
+            return source.Resolve(ns, type, name, result, params, kind);
         } catch (const std::exception& e) {
             out.binding_errors.push_back(std::string(type) + "." + name + ": " + e.what());
             return Method{};
@@ -20,6 +21,10 @@ ActorControlMethods ResolveActorControlMethods(MethodResolver& source) {
     out.mono = get("RPG.GameCore", "AdventureCharacterController", "get_MonoAvatar", "RPG.Client.CharacterMonoAvatar");
     out.look_enabled = get("", "PKBOEALAKCM", "CIMKMBDNGIK", "System.Boolean");
     out.set_look_enabled = get("", "PKBOEALAKCM", "IDCGHHPJLGF", "System.Void", {"System.Boolean"});
+    out.add_look_candidate = get("", "PKBOEALAKCM", "GAALIILLEPC", "System.Void",
+                                 {"RPG.GameCore.GameEntity", "RPG.GameCore.ELookAtTargetSource", "System.String"});
+    out.remove_look_candidate = get("", "PKBOEALAKCM", "KCCJKHJOMLM", "System.Void",
+                                    {"RPG.GameCore.GameEntity", "RPG.GameCore.ELookAtTargetSource", "System.Boolean"});
     out.head = get("RPG.Client", "CharacterMonoAvatar", "get_Head", "UnityEngine.Transform");
     out.look = get("RPG.Client", "CharacterMonoAvatar", "get_LookAtIK", "RPG.Client.LookAtIK");
     out.follow =
@@ -52,6 +57,12 @@ ActorControlMethods ResolveActorControlMethods(MethodResolver& source) {
     out.yaw = get("RPG.GameCore", "TransformComponent", "get_YawAngle", "System.Single");
     out.turn = get("RPG.GameCore", "TransformComponent", "SmoothChangeYawAngleStart", "System.Void",
                    {"System.Single", "System.Single", "System.Boolean"});
+    out.place_transform = get("RPG.GameCore", "TransformComponent", "ForceSetTransform", "System.Void",
+                              {"UnityEngine.Vector3", "UnityEngine.Quaternion"});
+    out.set_rotation =
+        get("RPG.GameCore", "TransformComponent", "set_Rotation", "System.Void", {"UnityEngine.Quaternion"});
+    out.set_world_pos =
+        get("RPG.GameCore", "TransformComponent", "set_WorldPos", "System.Void", {"RPG.MVector3"});
     return out;
 }
 MouseModeMethods ResolveMouseMode(RuntimeMetadata& m) {
@@ -93,6 +104,8 @@ ObjectResult ResolveControlType(ManagedObjects& objects, ControlType type) {
         return objects.ManagedType("UnityEngine", "GameObject");
     case ControlType::Transform:
         return objects.ManagedType("UnityEngine", "Transform");
+    case ControlType::EntityTransform:
+        return objects.ManagedType("RPG.GameCore", "TransformComponent");
     }
     throw std::invalid_argument("unknown control type");
 }

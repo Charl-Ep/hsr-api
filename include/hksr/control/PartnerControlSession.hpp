@@ -1,7 +1,7 @@
 #pragma once
-#include "../entity/EntityOwner.hpp"
-#include "../entity/EntityAccess.hpp"
-#include "../managed/ManagedObjects.hpp"
+#include <hksr/entity/EntityOwner.hpp>
+#include <hksr/entity/EntityAccess.hpp>
+#include <hksr/managed/ManagedObjects.hpp>
 
 namespace hksr::api {
 struct DeclaredField;

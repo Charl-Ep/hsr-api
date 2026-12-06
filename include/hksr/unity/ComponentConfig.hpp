@@ -1,7 +1,7 @@
 #pragma once
 #include <memory>
-#include "../metadata/MethodResolver.hpp"
-#include "../managed/References.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
+#include <hksr/managed/References.hpp>
 #include <string>
 #include <vector>
 

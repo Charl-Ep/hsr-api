@@ -1,8 +1,8 @@
 #pragma once
-#include "EffectAccess.hpp"
-#include "../../entity/EntityLifecycle.hpp"
-#include "../../metadata/RuntimeMetadata.hpp"
-#include "../events/AnimationSequenceExecutions.hpp"
+#include <hksr/presentation/effects/EffectAccess.hpp>
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/metadata/RuntimeMetadata.hpp>
+#include <hksr/presentation/events/AnimationSequenceExecutions.hpp>
 #include <functional>
 
 namespace hksr::api {

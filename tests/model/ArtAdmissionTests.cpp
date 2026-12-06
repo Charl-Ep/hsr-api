@@ -1,4 +1,5 @@
 #include <hksr/model/ArtAdmission.hpp>
+#include <hksr/unity/VisualObjects.hpp>
 #include <hksr/metadata/MetadataResolver.hpp>
 #include <hksr/metadata/RuntimeMetadata.hpp>
 #include <Windows.h>
@@ -52,6 +53,15 @@ int __fastcall ChildCount(void* value, void* metadata) {
     Check(value == &parent && metadata == &info);
     return 3;
 }
+void* set_name_arg = nullptr;
+void __fastcall SetName(void* self, void* name, void* metadata) {
+    Check(self == &game_object && metadata == &info);
+    set_name_arg = name;
+}
+void* __fastcall ParentTransformMock(void* value, void* metadata) {
+    Check(value == &art && metadata == &info);
+    return &parent;
+}
 DeclaredMethod D(const char* name, const char* result, std::initializer_list<const char*> args, std::uint32_t flags,
                  Method m) {
     DeclaredMethod out;
@@ -84,10 +94,14 @@ void TestArtAdmission() {
                         "Object",
                         {D("Instantiate", "UnityEngine.Object",
                            {"UnityEngine.Object", "UnityEngine.Transform", "System.Boolean"}, 150, M(Clone)),
-                         D("Instantiate", "T", {"T", "UnityEngine.Transform", "System.Boolean"}, 150, {})}};
+                         D("Instantiate", "T", {"T", "UnityEngine.Transform", "System.Boolean"}, 150, {}),
+                         D("set_name", "System.Void", {"System.String"}, 134, M(SetName))}};
     DeclaredType comp{
         "UnityEngine", "Component", {D("get_gameObject", "UnityEngine.GameObject", {}, 2182, M(GameObject))}};
-    DeclaredType transform{"UnityEngine", "Transform", {D("get_childCount", "System.Int32", {}, 2182, M(ChildCount))}};
+    DeclaredType transform{"UnityEngine",
+                           "Transform",
+                           {D("get_childCount", "System.Int32", {}, 2182, M(ChildCount)),
+                            D("get_parent", "UnityEngine.Transform", {}, 2182, M(ParentTransformMock))}};
     MetadataResolver resolver({model_type, go, object, comp, transform});
     std::vector<DeclaredField> fields{
         {"RPG.GameCore", "CharacterModelComponent", "_ArtAssetPath", "System.String", offsetof(Model, logical_path)}};
@@ -116,6 +130,8 @@ void TestArtAdmission() {
     Check(visuals.CloneUnderParent(&source, &parent, true).object == &art && clone_world);
     Check(visuals.GameObject(&component).object == &game_object);
     Check(visuals.ChildCount(&parent).read.returned && visuals.ChildCount(&parent).value == 3);
+    Check(visuals.SetName(&game_object, &key).returned && set_name_arg == &key);
+    Check(visuals.ParentTransform(&art).object == &parent);
     std::cout << "Art admission calls passed: separate logical slot, declared field offset, parented clone and partial "
                  "call failures; no game adoption proof.\n";
 }

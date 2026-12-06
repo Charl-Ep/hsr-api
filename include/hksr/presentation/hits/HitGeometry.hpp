@@ -1,6 +1,6 @@
 #pragma once
 #include <hksr/math/SpatialTypes.hpp>
-#include "../effects/HitEffectControl.hpp"
+#include <hksr/presentation/effects/HitEffectControl.hpp>
 #include <optional>
 
 namespace hksr::api {

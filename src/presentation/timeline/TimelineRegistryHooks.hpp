@@ -42,7 +42,7 @@ struct TimelineBoundaryCall {
 class HKSR_API TimelineRegistryHooks {
   public:
     // Begin may replace Borrow's name reference, never a resource. StopName can
-    // select a record for its original HFKFNFKIEON; name text need not change.
+    // select a record for its original stop routine; name text need not change.
     // ResourceLookup may explicitly supply a filtered result (including null).
     // AssetPlaying accepts a boolean result; its asset-name input is unchanged.
     // Queries/StopName can use a temporary receiver with a filtered record list;

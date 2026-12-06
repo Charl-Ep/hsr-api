@@ -1,5 +1,5 @@
 #pragma once
-#include "../managed/ManagedRoots.hpp"
+#include <hksr/managed/ManagedRoots.hpp>
 #include <hksr/model/ProfileInputs.hpp>
 #include <hksr/model/ModelProfile.hpp>
 #include <hksr/managed/ManagedArrays.hpp>

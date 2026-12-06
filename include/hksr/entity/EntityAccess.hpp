@@ -1,7 +1,7 @@
 #pragma once
 #include <memory>
-#include "EntityLifecycle.hpp"
-#include "../managed/References.hpp"
+#include <hksr/entity/EntityLifecycle.hpp>
+#include <hksr/managed/References.hpp>
 #include <string>
 #include <vector>
 #include <utility>
@@ -13,6 +13,8 @@ struct EntityAccessMethods {
     std::vector<std::string> binding_errors;
     Method entity_type, alive_state;
 };
+enum class EntityKind { Unknown, Avatar, Monster, Other };
+enum class EntityAliveState { Unknown, Alive, Other };
 struct EntitySnapshot {
     Observed<std::uint32_t> runtime_id;
     Observed<GameWorld*> owner_world;
@@ -32,7 +34,9 @@ class EntityAccess {
     HKSR_API EntityAccess& operator=(const EntityAccess&) noexcept;
     HKSR_API EntitySnapshot Read(GameEntity* entity) const;
     HKSR_API Observed<int> Type(GameEntity* entity) const;
+    HKSR_API Observed<EntityKind> Kind(GameEntity* entity) const;
     HKSR_API Observed<int> AliveState(GameEntity* entity) const;
+    HKSR_API Observed<EntityAliveState> Alive(GameEntity* entity) const;
     HKSR_API Observed<GameEntity*> Lookup(EntityManager* manager, std::uint32_t id) const;
     HKSR_API ObjectResult Component(GameEntity* entity, void* managed_type) const;
     HKSR_API RetirementResult RequestRetirement(GameWorld* world, GameEntity* entity) const;

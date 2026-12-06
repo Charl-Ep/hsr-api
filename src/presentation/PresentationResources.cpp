@@ -1,5 +1,6 @@
 #include <hksr/presentation/PresentationResources.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
+#include <hksr/unity/UnityObjectResources.hpp>
 
 namespace hksr::api {
 struct PresentationResources::State {
@@ -13,11 +14,14 @@ struct PresentationResources::State {
     HierarchyAccess hierarchy;
     SceneObjects scene;
     VisualObjects visuals;
+    RendererAccess renderers;
+    std::shared_ptr<const UnityObjectResources> objects;
     AdventureConfig config;
     ComponentConfig components;
     explicit State(const PresentationBindings& b)
         : mesh(b.mesh), skinning(b.skinning), templates(b.mesh_templates), texture(b.texture), material(b.material),
           shader(b.shader), arrays(b.arrays), hierarchy(b.hierarchy), scene(b.scene), visuals(b.visual),
+          renderers(b.renderer), objects(std::make_shared<UnityObjectResources>(b.references, b.lifetime)),
           config(b.config), components(b.components) {}
 };
 PresentationResources::PresentationResources(const PresentationBindings& b) : state_(new State(b)) {}
@@ -53,6 +57,12 @@ const SceneObjects& PresentationResources::Scene() const {
 }
 const VisualObjects& PresentationResources::Visuals() const {
     return state_->visuals;
+}
+const RendererAccess& PresentationResources::Renderers() const {
+    return state_->renderers;
+}
+std::shared_ptr<const UnityObjectResources> PresentationResources::ObjectResources() const {
+    return state_->objects;
 }
 const AdventureConfig& PresentationResources::Config() const {
     return state_->config;

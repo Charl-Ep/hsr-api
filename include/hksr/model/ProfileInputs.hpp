@@ -1,6 +1,6 @@
 #pragma once
 #include <memory>
-#include "../metadata/RuntimeMetadata.hpp"
+#include <hksr/metadata/RuntimeMetadata.hpp>
 
 namespace hksr::api {
 struct ProfileInputMethods {

@@ -16,7 +16,7 @@ template <class Key, class Value> class MetadataCache {
         std::lock_guard<std::mutex> lock(mutex_);
         entries_.emplace(std::move(key), std::move(value));
     }
-    template <class Load> Value Get(const Key& key, Load&& load) {
+    template <class Load> const Value& Get(const Key& key, Load&& load) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto found = entries_.find(key);

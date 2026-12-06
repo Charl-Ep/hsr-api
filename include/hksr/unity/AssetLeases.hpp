@@ -1,5 +1,5 @@
 #pragma once
-#include "../managed/References.hpp"
+#include <hksr/managed/References.hpp>
 
 namespace hksr::api {
 using AssetLeaseId = std::uint64_t;

@@ -1,5 +1,5 @@
 #pragma once
-#include "MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 #include <string>
 #include <vector>
 #include <optional>
@@ -34,6 +34,8 @@ class HKSR_API MetadataResolver final : public MethodResolver {
     MetadataResolver& operator=(const MetadataResolver&) = delete;
     Method Resolve(const char* name_space, const char* type, const char* name, const char* result,
                    std::initializer_list<const char*> parameters, MethodKind kind = MethodKind::Instance) override;
+    static Method Resolve(const DeclaredType&, const char* name, const char* result,
+                          std::initializer_list<const char*> parameters, MethodKind kind = MethodKind::Instance);
 
   private:
     struct Storage;

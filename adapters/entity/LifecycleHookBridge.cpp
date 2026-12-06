@@ -29,14 +29,18 @@ void __fastcall Dispose(GameEntity* entity, void* metadata) {
     callbacks.disposed(entity, checkpoint);
 }
 }
-void InstallEntityLifecycleBridge(const std::array<Method, 3>& entries, EntityLifecycleCallbacks sink) {
+void BindEntityLifecycleBridge(const std::array<Method, 3>& entries, EntityLifecycleCallbacks sink) {
     if (!sink.created || !sink.disposing || !sink.disposed)
         throw std::invalid_argument("entity lifecycle bridge needs complete semantic callbacks");
-    if (hooks.Pending())
-        throw std::logic_error("entity lifecycle bridge already installed or needs removal");
-    // The callbacks must also survive a partially enabled hook installation.
-    callbacks = sink;
-    hooks.Install({{"CreateEmptyEntity", entries[0].code, reinterpret_cast<void*>(&CreateEmpty)},
+    if (hooks.HasEntries()) {
+        if (callbacks.created != sink.created || callbacks.disposing != sink.disposing ||
+            callbacks.disposed != sink.disposed)
+            throw std::logic_error("entity lifecycle bridge already bound to another receiver");
+    } else {
+        // Callbacks survive a partially enabled hook installation.
+        callbacks = sink;
+    }
+    hooks.Bind({{"CreateEmptyEntity", entries[0].code, reinterpret_cast<void*>(&CreateEmpty)},
                    {"GameEntity.Dispose", entries[1].code, reinterpret_cast<void*>(&Dispose)},
                    {"_CreateNewEntityImpl", entries[2].code, reinterpret_cast<void*>(&CreateNew)}});
 }
@@ -44,4 +48,6 @@ void RemoveEntityLifecycleBridgeAtQuiescentPoint() {
     hooks.Remove();
     callbacks = {};
 }
+void RequireEntityLifecycleBridge() { if (hooks.HasEntries()) hooks.RequireReady(); }
+bool EntityLifecycleBridgeReady() { return hooks.Ready(); }
 }

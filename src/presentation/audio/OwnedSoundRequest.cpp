@@ -1,4 +1,5 @@
 #include <hksr/presentation/audio/OwnedSoundRequest.hpp>
+#include <algorithm>
 #include <mutex>
 #include <exception>
 #include <utility>
@@ -21,6 +22,7 @@ struct OwnedSoundRequest::State {
     void* emitter = nullptr;
     void* ended_callback = nullptr;
     bool posted = false, stop_attempted = false, release = false, servicing = false;
+    int fade_ms = 0;
     explicit State(SoundRequestServices value)
         : services(std::move(value)), roots(services.references), tracking(services.tracking, services.references) {}
     void Error(const char* text) {
@@ -136,8 +138,13 @@ void OwnedSoundRequest::Start(void* manager, void* name, void* emitter) {
     Service();
 }
 void OwnedSoundRequest::Cancel() {
-    if (!state_->status.closed)
+    Cancel(0);
+}
+void OwnedSoundRequest::Cancel(int fade_ms) {
+    if (!state_->status.closed && !state_->status.cancelled) {
+        state_->fade_ms = std::max(0, fade_ms);
         state_->status.cancelled = true;
+    }
 }
 void OwnedSoundRequest::Service(bool owner_current) {
     auto& s = *state_;
@@ -190,7 +197,8 @@ void OwnedSoundRequest::Service(bool owner_current) {
         else if (s.status.submission.value && !s.stop_attempted) {
             s.stop_attempted = true;
             try {
-                s.status.stop = s.tracking.Stop(s.manager, s.status.submission.value, s.ended_callback, s.emitter);
+                s.status.stop = s.tracking.Stop(s.manager, s.status.submission.value, s.ended_callback, s.emitter,
+                                                s.fade_ms);
             } catch (const std::exception& error) {
                 s.Error(error.what());
             }

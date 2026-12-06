@@ -1,5 +1,5 @@
 #pragma once
-#include "AnimationEventConstruction.hpp"
+#include <hksr/presentation/events/AnimationEventConstruction.hpp>
 
 namespace hksr::api {
 enum class AnimationSequenceKind { Persistent, Immediate };

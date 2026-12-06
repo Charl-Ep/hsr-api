@@ -48,6 +48,20 @@ Component instances are borrowed and may change during a managed call. Recheck m
 
 ## Actor parameters
 
+For an independent clip graph, `PlayClips` builds an overlay graph on top of the active controller (via `PlayableOutputHandle.SetWeight`) with a 3-slot `AnimationMixerPlayable` supporting optional start/loop/ending transitions and smooth entry fades without detaching an exploration carrier's controller. `AdvanceClips` reads the normalized clip clocks and applies the supplied playback rate. The caller chooses when to connect the successor and submits a weight through `BlendClips`, and can retire the start clip at full successor weight. `StopClips(fade_seconds)` fades the overlay weight back to zero before tearing down the clip graph (falling back to immediate teardown and `Animator.Update(0)` when output weighting is unavailable). Graph ownership and closing stay in the animation session.
+
+## Expression profiles
+
+`OfficialCatalog::ReadAdventureExpressionSources(character_config_path)` reads an official adventure character configuration's facial expression inputs: `TalkEmotionAssetPath` (for NPCs using a prepared `MonoEmoPlayableGraph`) and `EmotionClipConfigPath` (for players/skins using `AvatarEmotionClipConfig` clips and localized `PhotoGraphConfigRow` names, excluding the `Default` reset entry).
+
+`ActorExpressionProfile` supports three mutually exclusive binding modes validated by `Prepare`:
+
+- **Explicit graph (`graph_asset` + `poses` or `official_talk_asset`)**: loads the graph configuration (either from installed game assets or an optional local bundle when `external_graph` is supplied) and applies pose records on the actor's expression graph.
+- **Prepared native graph (`official_talk_asset` without `graph_asset`)**: binds a native NPC's already prepared `MonoEmoPlayableGraph` on the current Art, verifying a non-empty clip library and dedicated Animator inside the private Art before writing poses.
+- **Custom full-face clips (`custom_full_poses`)**: binds an `AnimatorLayer`-mode emotion component on official player/skin story actors and applies or resets full-face clips through the official full-emotion helper.
+
+All modes seal and drain active references across model replacements and actor disposal.
+
 `ActorAnimationSession::SetParameter(world, parameter, propagation)` accepts a named Float, Int, Bool or `AnimationTrigger`. `AnimationTrigger::reset=true` clears the trigger; false sets it. Sessions created by `PresentationContext::Animations` write through the actor's official `MockAnimator`, including its parameter-recording path.
 
 `PresentationContext::Prepare` resolves reusable bindings. Per-command calls use the current actor, model and effect objects. Missing propagation bindings leave `BodyOnly` available.

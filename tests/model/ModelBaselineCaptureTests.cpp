@@ -1,7 +1,7 @@
 #include <hksr/model/ModelBaselineCapture.hpp>
 #include <hksr/model/ProfileInputs.hpp>
 #include <hksr/presentation/PresentationContext.hpp>
-#include <hksr/presentation/PresentationBindings.hpp>
+#include <hksr/bindings/PresentationBindings.hpp>
 #include <hksr/control/ActorControlSession.hpp>
 #include <hksr/presentation/events/AnimationEventPolicy.hpp>
 #include <hksr/model/CharacterOutfit.hpp>

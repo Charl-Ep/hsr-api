@@ -1,4 +1,5 @@
 #include <hksr/entity/LifecycleHooks.hpp>
+#include "../runtime/RuntimeExtensions.hpp"
 #include "../../adapters/entity/LifecycleBindings.hpp"
 #include "../../adapters/entity/LifecycleHookBridge.hpp"
 #include <stdexcept>
@@ -35,14 +36,16 @@ void Disposed(GameEntity* entity, EntityToken token) {
 EntityLifecycle& TrackedEntities() {
     return entities;
 }
+bool EntityLifecycleHooksReady() { return detail::EntityLifecycleBridgeReady(); }
 void RemoveEntityLifecycleHooksAtQuiescentPoint() {
     // Called by the host only when no invocation/trampoline is in flight.
     // Retain failed entries so an incomplete removal cannot be mistaken for
     // permission to unload the DLL. Do not globally remove other SDK hooks.
     detail::RemoveEntityLifecycleBridgeAtQuiescentPoint();
 }
-void InstallEntityLifecycleHooks(MethodResolver& resolver) {
+void BindEntityLifecycleHooks(MethodResolver& resolver) {
+    detail::RegisterCapabilityProbe(detail::RuntimeCapabilitySlot::EntityLifecycle, EntityLifecycleHooksReady);
     const auto entries = detail::ResolveEntityLifecycleEntries(resolver);
-    detail::InstallEntityLifecycleBridge(entries, {Created, Disposing, Disposed});
+    detail::BindEntityLifecycleBridge(entries, {Created, Disposing, Disposed});
 }
 }

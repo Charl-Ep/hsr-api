@@ -1,6 +1,6 @@
 #pragma once
-#include "AnimationControl.hpp"
-#include "../unity/ComponentConfig.hpp"
+#include <hksr/animation/AnimationControl.hpp>
+#include <hksr/unity/ComponentConfig.hpp>
 #include <cstddef>
 #include <functional>
 

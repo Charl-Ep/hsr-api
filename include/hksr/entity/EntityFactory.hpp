@@ -1,5 +1,5 @@
 #pragma once
-#include "../metadata/MethodResolver.hpp"
+#include <hksr/metadata/MethodResolver.hpp>
 
 namespace hksr::api {
 // Opaque managed objects, not structs reconstructed by application code.
