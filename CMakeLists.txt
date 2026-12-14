@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
-project(HksrApi VERSION 4.7.1 LANGUAGES C CXX RC)
-set(HKSR_API_INTERFACE_GENERATION 5)
+project(HksrApi VERSION 4.8.0 LANGUAGES C CXX RC)
+set(HKSR_API_INTERFACE_GENERATION 6)
 set(HKSR_VERSION_PRERELEASE "" CACHE STRING "Optional prerelease label for development builds (e.g. dev)")
 set(HKSR_BUILD_ID "" CACHE STRING "Optional build identifier (defaults to git short SHA or interface hash)")
 
@@ -176,7 +176,10 @@ if(BUILD_TESTING)
     add_dependencies(AbiLoadTests AbiConsumer IncompatibleSdk)
     add_test(NAME sdk.interface-loading COMMAND AbiLoadTests "$<TARGET_FILE:AbiConsumer>"
         "$<TARGET_FILE:HksrApi>" "$<TARGET_FILE:IncompatibleSdk>")
-    install(TARGETS AbiConsumer AbiLoadTests AbiCapabilitiesTests RUNTIME DESTINATION checks/abi${HKSR_API_INTERFACE_GENERATION})
+    install(TARGETS AbiConsumer AbiLoadTests AbiCapabilitiesTests
+        RUNTIME DESTINATION checks/abi${HKSR_API_INTERFACE_GENERATION}
+        COMPONENT sdk_checks
+        EXCLUDE_FROM_ALL)
 
     add_library(ContextConsumerCompile OBJECT tests/presentation/ContextConsumerCompile.cpp)
     target_compile_options(ContextConsumerCompile PRIVATE /W4 /WX /utf-8)
@@ -381,4 +384,14 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/HksrApiConfigVersi
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/HksrApiConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/HksrApiConfigVersion.cmake"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/HksrApi)
+set(HKSR_API_TARGET_GAME_VERSION_OVERRIDE ""
+    CACHE STRING "Optional target HSR client version override (defaults to PROJECT_VERSION major.minor.0)")
+if(HKSR_API_TARGET_GAME_VERSION_OVERRIDE STREQUAL "")
+    set(HKSR_API_TARGET_GAME_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.0")
+else()
+    set(HKSR_API_TARGET_GAME_VERSION "${HKSR_API_TARGET_GAME_VERSION_OVERRIDE}")
+endif()
+configure_file(cmake/api-manifest.json.in "${CMAKE_CURRENT_BINARY_DIR}/api-manifest.json" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/api-manifest.json" DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/api-manifest.json" DESTINATION .)
 include(cmake/Distribution.cmake)

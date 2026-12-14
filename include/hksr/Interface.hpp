@@ -1,5 +1,5 @@
 #pragma once
 
 namespace hksr::api {
-inline constexpr unsigned InterfaceGeneration = 5;
+inline constexpr unsigned InterfaceGeneration = 6;
 }

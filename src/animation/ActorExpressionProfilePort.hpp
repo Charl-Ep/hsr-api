@@ -3,6 +3,13 @@
 #include <hksr/managed/References.hpp>
 
 namespace hksr::api::detail {
+// Only scopes that created or injected native resources into Art/Graph must
+// wait for Unity destruction of that Art/Graph before releasing owned assets.
+// Borrowed official NPC/Player Art is pooled by the game (~60s TTL).
+constexpr bool ExpressionScopeRequiresNativeDestruction(bool external_graph, bool has_configuration,
+                                                        bool has_emotion_setup) noexcept {
+    return external_graph || has_configuration || has_emotion_setup;
+}
 // Internal injectable engine I/O; version/layout knowledge stays in adapters.
 struct ExpressionProfilePort {
     std::function<std::vector<std::string>(const ActorExpressionProfileInput &)> prepare;

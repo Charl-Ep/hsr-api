@@ -24,9 +24,10 @@ struct ExpressionProfileBindings {
     const char *face_renderer_name = "Face";
 };
 struct ExternalExpressionBindings {
-    RuntimeType game_object_type;
+    RuntimeType game_object_type, clip_type, mask_type;
     Method game_object, get_component, add_component, ctor, activate, parent, destroy;
     Method face, mask, enabled, find_field;
+    Method mask_ctor, mask_set_count, mask_set_path, mask_set_active;
     const char *animator_field_name = "Animator";
     int field_lookup_flags = 54;
 };

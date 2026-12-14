@@ -116,6 +116,8 @@ class RuntimeClients {
             const auto phase = record->Read().phase;
             if (phase != RuntimeHostPhase::Running && phase != RuntimeHostPhase::Stopping)
                 continue;
+            if (frame.pre_world && (!record->client || !record->client->WantsPreWorldFrames()))
+                continue;
             batch.push_back({record, record->stop.load(), false});
         }
         const auto invoke = [&](const auto &record, auto &&operation) {

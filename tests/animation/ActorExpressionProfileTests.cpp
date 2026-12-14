@@ -110,6 +110,24 @@ void Failures() {
                   missing_face_engine.prepares == 0,
               "external graph missing face binding accepted");
     }
+    // Schema 3 pure clip-bundle external graph without graph_asset must be accepted.
+    {
+        Engine clip_bundle_engine;
+        auto clip_profile = MakeExpressionProfile(clip_bundle_engine.Port());
+        auto clip_input = Input();
+        clip_input.graph_asset.clear();
+        ExternalExpressionGraph eg;
+        eg.animator_path = "Main/Head/joint_skin_GRP";
+        eg.face_path = "Face";
+        eg.mask_path = "Face_Mask";
+        eg.clip_bundles.push_back({"girl-expressions.bundle", 0});
+        eg.defaults = {"Emo_Girl_Brow_02_Default", "Emo_Girl_Eye_02_Default", "Emo_Girl_Mouth_00_Default",
+                       "Emo_Girl_Eye_02_Blink"};
+        clip_input.external_graph = eg;
+        Check(clip_profile->Prepare(clip_input).phase == ExpressionProfilePhase::Prepared &&
+                  clip_bundle_engine.prepares == 1,
+              "pure clip-bundle external expression graph without graph_asset rejected");
+    }
     // Official TalkEmotion without graph_asset (for native prepared NPC Graph) must be accepted.
     {
         Engine npc_engine;
@@ -210,11 +228,34 @@ void ExplicitSetup() {
     valid.Close();
     Check(setup_writes == 5, "setup Close wrote Graph");
 }
+void NativeDestructionPolicy() {
+    // Borrowed official NPC (use_prepared_graph, no external/config/setup) and
+    // official Player (custom_full_mode) Art GameObjects are pooled by HSR (~60s TTL)
+    // and must not block retirement on Unity destruction.
+    static_assert(!ExpressionScopeRequiresNativeDestruction(false, false, false));
+    static_assert(ExpressionScopeRequiresNativeDestruction(true, false, false));
+    static_assert(ExpressionScopeRequiresNativeDestruction(false, true, false));
+    static_assert(ExpressionScopeRequiresNativeDestruction(false, false, true));
+    static_assert(ExpressionScopeRequiresNativeDestruction(true, true, true));
+
+    Engine borrowed;
+    auto p = MakeExpressionProfile(borrowed.Port());
+    ActorExpressionProfileInput official_npc;
+    official_npc.official_talk_asset = "Story/TalkEmotion/Avatar/Mar_7th_00_TalkEmotion.asset";
+    Check(p->Prepare(official_npc).phase == ExpressionProfilePhase::Prepared, "official talk prepare");
+    Check(p->Bind(Binding()).phase == ExpressionProfilePhase::Ready, "official talk bind");
+    // Simulate pooled official Art: observe_retired returns 0 once sealed even while Art stays pooled.
+    borrowed.alive = false;
+    p->OwnerEnded();
+    Check(p->Close().phase == ExpressionProfilePhase::Closed && borrowed.closes == 1,
+          "borrowed official expression profile did not close immediately");
+}
 } // namespace
 int main() try {
     Policy();
     Failures();
     ExplicitSetup();
+    NativeDestructionPolicy();
     std::cout << "Expression resource/epoch/command lifecycle passed\n";
     return 0;
 } catch (const std::exception &e) {

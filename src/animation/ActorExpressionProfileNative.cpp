@@ -8,6 +8,7 @@
 #include <hksr/native/MetadataReader.hpp>
 #include <hksr/unity/AssetLeases.hpp>
 #include <hksr/unity/ComponentConfig.hpp>
+#include <hksr/unity/OwnedUnityObjects.hpp>
 #include <hksr/unity/SceneObjects.hpp>
 #include <array>
 #include <cmath>
@@ -96,6 +97,11 @@ struct NativeState {
     std::optional<ExternalExpressionGraph> external;
     std::optional<ExternalExpressionBindings> external_calls;
     std::unique_ptr<LocalAssetBundle> bundle;
+    std::vector<std::unique_ptr<LocalAssetBundle>> clip_bundles;
+    std::unique_ptr<OwnedUnityObjects> owned_masks;
+    std::map<std::string, void *> synthetic_static_inputs;
+    std::array<void *, 3> synthetic_tracks = {nullptr, nullptr, nullptr};
+    bool synthetic_graph_mode = false;
     std::map<std::string, std::pair<void *, Method>> graph_fields;
     bool custom_full_mode = false;
     bool prepared = false, closing = false;
@@ -181,38 +187,71 @@ struct NativeState {
             return result;
         };
         auto *animator = component(external->animator_path, animator_type);
+        auto *animator_go = Object(scope.held, calls.game_object, "expression animator GameObject", animator);
         scope.face = component(external->face_path, renderer_type);
         void *mask = external->mask_path.empty() ? nullptr : component(external->mask_path, renderer_type);
-        auto *unity_name = String(scope.held, "Expression");
-        auto *host = scope.held.Keep(metadata->AllocateObject(calls.game_object_type), "expression host allocation");
-        if (!host)
-            throw std::runtime_error("expression host allocation null");
+        auto *existing_on_animator =
+            Object(scope.held, calls.get_component, "check existing face graph on animator host", animator_go, graph_type);
+        void *host = nullptr;
+        bool created_host = false;
+        if (!existing_on_animator) {
+            // Mount MonoEmoPlayableGraph directly on the facial Animator host (e.g. joint_skin_GRP),
+            // matching official prefabs so GetComponent<EmoEyeCtrl>() resolves and no dummy Animator is created.
+            host = animator_go;
+            Require(native::CallVoid(calls.activate, host, false), "hold facial expression host inactive");
+        } else {
+            auto *unity_name = String(scope.held, "Expression");
+            host = scope.held.Keep(metadata->AllocateObject(calls.game_object_type), "expression host allocation");
+            if (!host)
+                throw std::runtime_error("expression host allocation null");
+            created_host = true;
+            try {
+                Require(native::CallVoid(calls.ctor, host, unity_name), "create external expression host");
+                Require(native::CallVoid(calls.activate, host, false), "hold expression host inactive");
+                auto *host_transform = scope.held.Keep(scene.Transform(host), "external expression host transform");
+                Require(native::CallVoid(calls.parent, host_transform, root, false), "attach external expression host");
+            } catch (...) {
+                native::CallVoid(calls.destroy, host);
+                throw;
+            }
+        }
         try {
-            Require(native::CallVoid(calls.ctor, host, unity_name), "create external expression host");
-            Require(native::CallVoid(calls.activate, host, false), "hold expression host inactive");
-            auto *host_transform = scope.held.Keep(scene.Transform(host), "external expression host transform");
-            Require(native::CallVoid(calls.parent, host_transform, root, false), "attach external expression host");
+            scope.graph = Object(scope.held, calls.add_component, "assemble external expression graph", host, graph_type);
+            if (!scope.graph)
+                throw std::runtime_error("external expression graph creation returned null");
+            WriteGraph(scope.graph, calls.animator_field_name, animator);
+            if (synthetic_graph_mode) {
+                for (const auto &field : bindings.static_inputs)
+                    WriteGraph(scope.graph, field.name, synthetic_static_inputs.at(field.name));
+                for (std::size_t i = 0; i < 3; ++i)
+                    WriteGraph(scope.graph, bindings.tracks[i].name, synthetic_tracks[i]);
+            } else {
+                for (const auto &field : bindings.static_inputs)
+                    WriteGraph(scope.graph, field.name, Read<void *>(configuration, field.config));
+                for (const auto &field : bindings.tracks)
+                    WriteGraph(scope.graph, field.name, Read<void *>(configuration, field.config));
+            }
+            Require(native::CallVoid(calls.face, scope.graph, scope.face), "bind the external expression renderer");
+            if (mask)
+                Require(native::CallVoid(calls.mask, scope.graph, mask), "bind the external expression mask renderer");
+            Require(native::CallVoid(bindings.emotion.always_evaluate, scope.graph, true), "enable expression evaluation");
+            auto *previous = scope.held.Keep(scene.Components(art, graph_type, true), "find existing face graphs");
+            for (auto *existing : Values(previous, scope.held))
+                if (existing && existing != scope.graph && Read<void *>(existing, bindings.graph_animator) == animator)
+                    Require(native::CallVoid(calls.enabled, existing, false), "disable the inherited face graph");
+            Require(native::CallVoid(calls.activate, host, true), "arm external expression graph activation");
         } catch (...) {
-            native::CallVoid(calls.destroy, host);
+            if (created_host)
+                native::CallVoid(calls.destroy, host);
+            else {
+                if (scope.graph) {
+                    native::CallVoid(calls.enabled, scope.graph, false);
+                    native::CallVoid(calls.destroy, scope.graph);
+                }
+                native::CallVoid(calls.activate, host, true);
+            }
             throw;
         }
-        scope.graph = Object(scope.held, calls.add_component, "assemble external expression graph", host, graph_type);
-        if (!scope.graph)
-            throw std::runtime_error("external expression graph creation returned null");
-        WriteGraph(scope.graph, calls.animator_field_name, animator);
-        for (const auto &field : bindings.static_inputs)
-            WriteGraph(scope.graph, field.name, Read<void *>(configuration, field.config));
-        for (const auto &field : bindings.tracks)
-            WriteGraph(scope.graph, field.name, Read<void *>(configuration, field.config));
-        Require(native::CallVoid(calls.face, scope.graph, scope.face), "bind the external expression renderer");
-        if (mask)
-            Require(native::CallVoid(calls.mask, scope.graph, mask), "bind the external expression mask renderer");
-        Require(native::CallVoid(bindings.emotion.always_evaluate, scope.graph, true), "enable expression evaluation");
-        auto *previous = scope.held.Keep(scene.Components(art, graph_type, true), "find existing face graphs");
-        for (auto *existing : Values(previous, scope.held))
-            if (existing && existing != scope.graph && Read<void *>(existing, bindings.graph_animator) == animator)
-                Require(native::CallVoid(calls.enabled, existing, false), "disable the inherited face graph");
-        Require(native::CallVoid(calls.activate, host, true), "arm external expression graph activation");
         scope.assembled = true;
     }
     std::string Text(void *object, Held &roots) {
@@ -318,10 +357,105 @@ struct NativeState {
         external = input.external_graph;
         if (external)
             external_calls = ResolveExternalExpressionBindings(*metadata, bindings.graph_type);
-        if (!input.graph_asset.empty())
+        if (external && !external->clip_bundles.empty()) {
+            synthetic_graph_mode = true;
+            const auto &calls = *external_calls;
+            if (!calls.mask_ctor.code || !calls.mask_set_count.code || !calls.mask_set_path.code ||
+                !calls.mask_set_active.code)
+                throw std::runtime_error("AvatarMask construction bindings unavailable");
+            auto *clip_managed_type = Type(calls.clip_type);
+            std::map<std::string, void *> by_name;
+            std::vector<std::string> ordered_names;
+            for (const auto &src : external->clip_bundles) {
+                auto b = std::make_unique<LocalAssetBundle>(metadata, references, lifetime);
+                auto *loaded = held.Keep(b->LoadAll(src.bundle_file, src.bundle_offset, clip_managed_type),
+                                         "load expression clip bundle");
+                clip_bundles.push_back(std::move(b));
+                if (!loaded)
+                    throw std::runtime_error("expression clip bundle returned null: " + src.bundle_file);
+                for (auto *clip : Values(loaded, held)) {
+                    if (!clip)
+                        continue;
+                    const std::string cname = ClipName(clip, held);
+                    if (!by_name.count(cname))
+                        ordered_names.push_back(cname);
+                    by_name[cname] = clip;
+                }
+            }
+            const auto require_clip = [&](const std::string &cname, const char *role) -> void * {
+                auto it = by_name.find(cname);
+                if (it == by_name.end() || !it->second)
+                    throw std::runtime_error(std::string("expression clip missing for ") + role + ": " + cname);
+                return it->second;
+            };
+            synthetic_static_inputs["BrowDefaultClip"] = require_clip(external->defaults.brow, "BrowDefaultClip");
+            synthetic_static_inputs["EyeDefaultClip"] = require_clip(external->defaults.eye, "EyeDefaultClip");
+            synthetic_static_inputs["MouthDefaultClip"] = require_clip(external->defaults.mouth, "MouthDefaultClip");
+            synthetic_static_inputs["EyeCloseClip"] = require_clip(external->defaults.eye_close, "EyeCloseClip");
+
+            owned_masks = std::make_unique<OwnedUnityObjects>(lifetime, references);
+            // Unity's AnimationLayerMixerPlayable treats transforms absent from a Generic AvatarMask
+            // as active=true by default. Populate every mask with the complete union of facial paths
+            // and explicitly mark non-member paths active=false (matching official GraphEmotion masks).
+            std::vector<std::string> all_mask_paths;
+            {
+                std::set<std::string> seen_paths;
+                const std::vector<std::string> *all_lists[] = {
+                    &external->masks.left_eye, &external->masks.right_eye, &external->masks.eye,
+                    &external->masks.left_brow, &external->masks.right_brow, &external->masks.mouth};
+                for (const auto *lst : all_lists) {
+                    for (const auto &p : *lst) {
+                        if (seen_paths.insert(p).second)
+                            all_mask_paths.push_back(p);
+                    }
+                }
+            }
+            const auto build_mask = [&](const char *label, const std::vector<std::string> &active_paths) -> void * {
+                const std::set<std::string> active_set(active_paths.begin(), active_paths.end());
+                const auto &mask_paths = all_mask_paths.empty() ? active_paths : all_mask_paths;
+                auto *mk = held.Keep(metadata->AllocateObject(calls.mask_type), "allocate expression AvatarMask");
+                if (!mk)
+                    throw std::runtime_error(std::string("AvatarMask allocation null: ") + label);
+                const auto oid = owned_masks->Adopt(mk);
+                if (!owned_masks->Status(oid).root.ready)
+                    throw std::runtime_error(std::string("AvatarMask ownership retention failed: ") + label);
+                Require(native::CallVoid(calls.mask_ctor, mk), "construct expression AvatarMask");
+                Require(native::CallVoid(calls.mask_set_count, mk, static_cast<std::int32_t>(mask_paths.size())),
+                        "size expression AvatarMask");
+                for (std::size_t i = 0; i < mask_paths.size(); ++i) {
+                    auto *pstr = String(held, mask_paths[i]);
+                    Require(native::CallVoid(calls.mask_set_path, mk, static_cast<std::int32_t>(i), pstr),
+                            "set AvatarMask transform path");
+                    const bool is_active = active_set.count(mask_paths[i]) != 0;
+                    Require(native::CallVoid(calls.mask_set_active, mk, static_cast<std::int32_t>(i), is_active),
+                            "set AvatarMask transform active");
+                }
+                return mk;
+            };
+            synthetic_static_inputs["LeftEyeMask"] = build_mask("LeftEyeMask", external->masks.left_eye);
+            synthetic_static_inputs["RightEyeMask"] = build_mask("RightEyeMask", external->masks.right_eye);
+            synthetic_static_inputs["EyeMask"] = build_mask("EyeMask", external->masks.eye);
+            synthetic_static_inputs["LeftBrowMask"] = build_mask("LeftBrowMask", external->masks.left_brow);
+            synthetic_static_inputs["RightBrowMask"] = build_mask("RightBrowMask", external->masks.right_brow);
+            synthetic_static_inputs["MouthMask"] = build_mask("MouthMask", external->masks.mouth);
+
+            const std::vector<std::string> *track_lists[3] = {
+                &external->brow_clips, &external->eye_clips, &external->mouth_clips};
+            const char *track_labels[3] = {"BrowClips", "EyeClips", "MouthClips"};
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto &wanted = track_lists[i]->empty() ? ordered_names : *track_lists[i];
+                auto *arr = held.Keep(arrays.Create(clip_managed_type, static_cast<std::int32_t>(wanted.size())),
+                                      "create expression clip array");
+                for (std::size_t j = 0; j < wanted.size(); ++j)
+                    Require(arrays.Set(arr, require_clip(wanted[j], track_labels[i]), static_cast<std::int32_t>(j)),
+                            "populate expression clip array");
+                synthetic_tracks[i] = arr;
+            }
+        } else if (!input.graph_asset.empty()) {
             configuration =
                 (external && !external->bundle_file.empty()) ? BundleAsset(input.graph_asset)
                                                              : Asset(input.graph_asset, bindings.config_type);
+        }
         if (!input.official_talk_asset.empty()) {
             auto *talk = Asset(input.official_talk_asset, bindings.talk_type);
             for (auto *record : Values(Read<void *>(talk, bindings.talk_emotions), held))
@@ -385,16 +519,23 @@ struct NativeState {
     }
     void VerifyInputs(Scope &scope) {
         const auto &bindings = GraphBindings();
-        if (configuration) {
+        if (synthetic_graph_mode) {
+            for (const auto &field : bindings.static_inputs)
+                if (!Equal(Read<void *>(scope.graph, field.graph), synthetic_static_inputs.at(field.name)))
+                    throw std::runtime_error("expression synthetic Graph static input mismatch");
+        } else if (configuration) {
             for (const auto &field : bindings.static_inputs)
                 if (!Equal(Read<void *>(scope.graph, field.graph), Read<void *>(configuration, field.config)))
                     throw std::runtime_error("expression selected Graph static input mismatch");
         }
         std::array<std::set<std::string>, 3> library;
         for (std::size_t i = 0; i < 3; ++i) {
-            if (configuration) {
+            void *expected_arr =
+                synthetic_graph_mode ? synthetic_tracks[i]
+                                     : (configuration ? Read<void *>(configuration, bindings.tracks[i].config) : nullptr);
+            if (expected_arr) {
                 const auto actual = Values(Read<void *>(scope.graph, bindings.tracks[i].graph), scope.held);
-                const auto required = Values(Read<void *>(configuration, bindings.tracks[i].config), scope.held);
+                const auto required = Values(expected_arr, scope.held);
                 if (actual.size() != required.size())
                     throw std::runtime_error("expression selected Clip library length mismatch");
                 for (std::size_t j = 0; j < actual.size(); ++j) {
@@ -411,7 +552,7 @@ struct NativeState {
                             library[i].insert(ClipName(clip, scope.held));
             }
         }
-        if (configuration) {
+        if (configuration || synthetic_graph_mode) {
             for (const auto &pose : pose_keys)
                 for (std::size_t i = 0; i < 3; ++i)
                     for (const auto &key : pose.second[i])
@@ -584,8 +725,12 @@ struct NativeState {
     std::size_t Retired() {
         for (auto it = retiring.begin(); it != retiring.end();) {
             auto &scope = **it;
-            if (!scope.native_ended)
-                scope.native_ended = scope.graph ? !Alive(scope.graph) : !Alive(scope.binding.private_art);
+            if (!scope.native_ended) {
+                const bool wait_native = ExpressionScopeRequiresNativeDestruction(
+                    external.has_value(), configuration != nullptr, scope.setup != nullptr);
+                scope.native_ended =
+                    !wait_native || (scope.graph ? !Alive(scope.graph) : !Alive(scope.binding.private_art));
+            }
             if (scope.native_ended && scope.held.Close())
                 it = retiring.erase(it);
             else
@@ -613,6 +758,19 @@ struct NativeState {
                     complete = false;
             }
         if (!complete)
+            return false;
+        if (owned_masks) {
+            for (const auto &state : owned_masks->CloseAll())
+                if (!state.complete)
+                    return false;
+        }
+        for (auto it = clip_bundles.begin(); it != clip_bundles.end();) {
+            if (!*it || (*it)->Close())
+                it = clip_bundles.erase(it);
+            else
+                ++it;
+        }
+        if (!clip_bundles.empty())
             return false;
         return (!bundle || bundle->Close()) && held.Close();
     }

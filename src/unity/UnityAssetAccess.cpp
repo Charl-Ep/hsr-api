@@ -45,6 +45,19 @@ Observed<std::int32_t> MeshTemplateAccess::ShapeCount(void* mesh) const {
     out.read = native::Call(methods_->shapes, &out.value, mesh);
     return out;
 }
+ObjectResult MeshTemplateAccess::ShapeName(void* mesh, std::int32_t index) const {
+    ObjectResult out;
+    out.call = native::Call(methods_->shape_name, &out.object, mesh, index);
+    return out;
+}
+Observed<std::int32_t> MeshTemplateAccess::ShapeIndex(void* mesh, void* managed_name) const {
+    Observed<std::int32_t> out;
+    out.read = native::Call(methods_->shape_index, &out.value, mesh, managed_name);
+    return out;
+}
+bool MeshTemplateAccess::CanQueryShapes() const {
+    return methods_->shapes.code && methods_->shape_name.code && methods_->shape_index.code;
+}
 CallResult MeshAccess::Initialize(void* mesh) const {
     return native::CallVoid(methods_->create, mesh);
 }
@@ -103,6 +116,9 @@ Observed<std::int32_t> TextureAccess::Dimension(void* texture) const {
 CallResult MaterialAccess::InitializeCopy(void* material, void* source) const {
     return native::CallVoid(methods_->copy, material, source);
 }
+CallResult MaterialAccess::InitializeFromShader(void* material, void* shader) const {
+    return native::CallVoid(methods_->create_from_shader, material, shader);
+}
 Observed<std::int32_t> MaterialAccess::PropertyId(void* name) const {
     Observed<std::int32_t> r;
     r.read = native::Call(methods_->property_id, &r.value, name);
@@ -113,6 +129,30 @@ Observed<bool> MaterialAccess::HasProperty(void* material, std::int32_t id) cons
     r.read = native::Call(methods_->has_property, &r.value, material, id);
     return r;
 }
+CallResult MaterialAccess::SetFloat(void* material, std::int32_t id, float value) const {
+    return native::CallVoid(methods_->set_float, material, id, value);
+}
+CallResult MaterialAccess::SetInt(void* material, std::int32_t id, std::int32_t value) const {
+    return native::CallVoid(methods_->set_int, material, id, value);
+}
+CallResult MaterialAccess::SetColor(void* material, std::int32_t id, Float4 value) const {
+    return native::CallVoid(methods_->set_color, material, id, &value);
+}
+CallResult MaterialAccess::SetVector(void* material, std::int32_t id, Float4 value) const {
+    return native::CallVoid(methods_->set_vector, material, id, &value);
+}
+CallResult MaterialAccess::EnableKeyword(void* material, void* keyword) const {
+    return native::CallVoid(methods_->enable_keyword, material, keyword);
+}
+CallResult MaterialAccess::DisableKeyword(void* material, void* keyword) const {
+    return native::CallVoid(methods_->disable_keyword, material, keyword);
+}
+CallResult MaterialAccess::SetRenderQueue(void* material, std::int32_t queue) const {
+    return native::CallVoid(methods_->set_render_queue, material, queue);
+}
+CallResult MaterialAccess::SetShaderPassEnabled(void* material, void* pass_name, bool enabled) const {
+    return native::CallVoid(methods_->set_pass_enabled, material, pass_name, enabled);
+}
 CallResult MaterialAccess::Texture(void* material, std::int32_t id, void* texture) const {
     return native::CallVoid(methods_->set_texture, material, id, texture);
 }
@@ -121,6 +161,11 @@ CallResult MaterialAccess::Scale(void* material, std::int32_t id, Float2 value) 
 }
 CallResult MaterialAccess::Offset(void* material, std::int32_t id, Float2 value) const {
     return native::CallVoid(methods_->offset, material, id, value);
+}
+ObjectResult ShaderAccess::FindLoadedAll(void* shader_managed_type) const {
+    ObjectResult out;
+    out.call = native::Call(methods_->find_loaded_all, &out.object, shader_managed_type);
+    return out;
 }
 ShaderProperties ShaderAccess::Inspect(void* material) const {
     ShaderProperties out;

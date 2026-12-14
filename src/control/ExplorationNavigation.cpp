@@ -28,6 +28,7 @@ struct ExplorationNavigationSession::State {
     void SyncTelemetry(const ExplorationNavTelemetry& telemetry) {
         status.has_navigation = telemetry.has_navigation;
         status.on_navmesh = telemetry.on_navmesh;
+        status.in_standby_anim_zone = telemetry.in_standby_anim_zone;
         status.motion = telemetry.motion;
         status.nav_state = telemetry.nav_state;
     }
@@ -171,6 +172,21 @@ ExplorationEntityPose ExplorationNavigationSession::ReadTargetPose(const WorldFr
     if (s.closing || frame.world != s.world || !target || !s.ops->IsTargetValid(target, s.world))
         return {};
     return s.ops->ReadEntityPose(target);
+}
+
+ExplorationMovementProfile ExplorationNavigationSession::ReadMovementProfile(const WorldFrame& frame,
+                                                                             GameEntity* target) const {
+    const auto& s = *state_;
+    if (s.closing || frame.world != s.world)
+        return {};
+    if (target) {
+        if (!s.ops->IsTargetValid(target, s.world))
+            return {};
+        return s.ops->ReadMovementProfile(target);
+    }
+    if (!s.ops->IsEntityValid(s.owner, s.world))
+        return {};
+    return s.ops->ReadMovementProfile(s.owner.entity);
 }
 
 ExplorationNavTelemetry ExplorationNavigationSession::PollTelemetry(const WorldFrame& frame) {

@@ -10,6 +10,7 @@ function(run)
     endif()
 endfunction()
 run("${CMAKE_COMMAND}" --install "${SDK_BUILD}" --config "${CONFIG}" --prefix "${TEST_ROOT}/sdk")
+run("${CMAKE_COMMAND}" --install "${SDK_BUILD}" --config "${CONFIG}" --component sdk_checks --prefix "${TEST_ROOT}/sdk")
 run("${CMAKE_COMMAND}" -S "${SDK_SOURCE}/tests/package" -B "${TEST_ROOT}/consumer" -G "${GENERATOR}"
     "-DCMAKE_BUILD_TYPE=${CONFIG}" "-DCMAKE_PREFIX_PATH=${TEST_ROOT}/sdk")
 run("${CMAKE_COMMAND}" --build "${TEST_ROOT}/consumer" --config "${CONFIG}" --parallel 2)

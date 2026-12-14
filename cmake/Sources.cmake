@@ -66,12 +66,18 @@ set(HKSR_API_SOURCES
     adapters/presentation/VoiceResources.cpp
     adapters/presentation/AnimationMoveDataMethods.cpp
 
+    # adapters/rendering
+    adapters/rendering/GraphicsOverrides.cpp
+
     # adapters/runtime
     adapters/runtime/MetadataBootstrap.cpp
 
     # adapters/unity
+    adapters/unity/CameraAccess.cpp
     adapters/unity/ComponentConfigMethods.cpp
     adapters/unity/MeshSkinningMethods.cpp
+    adapters/unity/PlayerLoop.cpp
+    adapters/unity/RenderTargets.cpp
     adapters/unity/RendererMethods.cpp
     adapters/unity/SceneObjectMethods.cpp
     adapters/unity/UnityAssetMethods.cpp
@@ -154,6 +160,8 @@ set(HKSR_API_SOURCES
     src/model/ActorRendering.cpp
     src/model/ActorRenderingNative.cpp
     src/model/ArtAdmission.cpp
+    src/model/ArtAssembly.cpp
+    adapters/model/ArtAssemblyBindings.cpp
     src/model/CharacterOutfit.cpp
     src/model/CharacterSkin.cpp
     src/model/ModelBaselineCapture.cpp
@@ -284,6 +292,7 @@ set(HKSR_API_SOURCES
     # Domain binding providers
     adapters/entity/LifecycleHookBridge.cpp
     adapters/world/WorldFrameHookBridge.cpp
+    adapters/world/EngineFrameHookBridge.cpp
     adapters/entity/LifecycleBindings.cpp
     adapters/presentation/AnimationEventPolicyBindings.cpp
     adapters/presentation/AnimationExitSchema.cpp

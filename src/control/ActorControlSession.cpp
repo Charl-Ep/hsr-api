@@ -393,9 +393,11 @@ bool ActorControlSession::State::Close(const WorldFrame& frame) {
         return false;
     BusyScope scope(busy_);
     if (Ended() && target_active_) {
-        const auto alive = UnityObjectAlive(lifetime_.alive, look_);
-        if (!alive.read.returned || alive.value)
-            return false; // do not destroy a still-consumed point
+        if (point_) {
+            const auto alive = UnityObjectAlive(lifetime_.alive, look_);
+            if (!alive.read.returned || alive.value)
+                return false; // do not destroy a still-consumed point
+        }
         target_active_ = false;
     } else if (!Ended()) {
         if (frame.world != world_ || !frame.disposing.read.returned || frame.disposing.value)

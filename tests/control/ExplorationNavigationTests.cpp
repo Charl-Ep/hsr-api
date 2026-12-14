@@ -41,6 +41,9 @@ struct FakeExplorationOps final : ExplorationNavigationOperations {
 
     ExplorationNavTelemetry telemetry{};
     ExplorationEntityPose target_pose{true, {10.f, 1.f, 20.f}, 45.f};
+    ExplorationMovementProfile self_profile{true, 0.95f, 5.11f, 7.50f, 0.36f, 1.10f, 3.39f};
+    ExplorationMovementProfile target_profile{true, 0.95f, 5.11f, 7.50f, 0.27f, 1.40f, 3.98f};
+    GameEntity* target_entity_hint = nullptr;
 
     bool IsEntityValid(EntityToken, GameWorld*) const override { return entity_valid; }
     bool IsTargetValid(GameEntity*, GameWorld*) const override { return target_valid; }
@@ -87,6 +90,9 @@ struct FakeExplorationOps final : ExplorationNavigationOperations {
     }
     std::optional<Position3> SampleNavMesh(GameEntity*, Position3, float) const override { return sample_result; }
     ExplorationEntityPose ReadEntityPose(GameEntity*) const override { return target_pose; }
+    ExplorationMovementProfile ReadMovementProfile(GameEntity* e) const override {
+        return (target_entity_hint && e == target_entity_hint) ? target_profile : self_profile;
+    }
     ExplorationNavTelemetry ReadTelemetry(GameEntity*) const override { return telemetry; }
     bool ReleaseResources() override {
         ++release_calls;
@@ -110,6 +116,7 @@ int main() {
         auto* raw = ops.get();
         raw->telemetry.has_navigation = true;
         raw->telemetry.on_navmesh = true;
+        raw->telemetry.in_standby_anim_zone = false;
         raw->telemetry.motion = ExplorationGait::Run;
         raw->telemetry.nav_state = ExplorationNavState::Pathing;
         raw->telemetry.pose_valid = true;
@@ -151,10 +158,19 @@ int main() {
         Check(target_pose.valid && target_pose.position.x == 10.f && target_pose.yaw_degrees == 45.f,
               "ReadTargetPose should read target pose");
 
+        raw->target_entity_hint = target;
+        const auto self_prof = session.ReadMovementProfile(frame);
+        const auto target_prof = session.ReadMovementProfile(frame, target);
+        Check(self_prof.valid && std::abs(self_prof.sprint_stop_distance - 3.39f) < 1e-3f,
+              "ReadMovementProfile(frame) should read owner profile");
+        Check(target_prof.valid && std::abs(target_prof.sprint_stop_distance - 3.98f) < 1e-3f,
+              "ReadMovementProfile(frame, target) should read target profile");
+
         const auto tel = session.PollTelemetry(frame);
-        Check(tel.pose_valid && tel.motion == ExplorationGait::Run && tel.nav_state == ExplorationNavState::Pathing,
+        Check(tel.pose_valid && !tel.in_standby_anim_zone && tel.motion == ExplorationGait::Run &&
+                  tel.nav_state == ExplorationNavState::Pathing,
               "PollTelemetry should update and return telemetry");
-        Check(session.Status().motion == ExplorationGait::Run &&
+        Check(!session.Status().in_standby_anim_zone && session.Status().motion == ExplorationGait::Run &&
                   session.Status().nav_state == ExplorationNavState::Pathing,
               "Status should reflect telemetry");
 

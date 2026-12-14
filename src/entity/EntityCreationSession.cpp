@@ -236,6 +236,17 @@ void EntityCreationSession::Create(const VisualActorCreateInput& input) {
         return detail::CreateVisualActor(*s.metadata, s.references, input, s.carrier);
     });
 }
+void EntityCreationSession::Create(const BattleActorCreateInput& input) {
+    OperationSpan timing("sdk.creation.battle");
+    auto& s = *state_;
+    if (s.status.create_started)
+        throw std::logic_error("entity creation epoch is single-use");
+    if (!s.metadata || input.unique_name.empty() || input.model_path.empty() || input.character_config.empty())
+        throw std::invalid_argument("battle actor needs metadata, unique name, model and configuration paths");
+    CreateOwned(input.world, input.manager, true, [&] {
+        return detail::CreateBattleActor(*s.metadata, s.references, input);
+    });
+}
 void EntityCreationSession::CreateOwned(GameWorld* world, EntityManager* manager, bool require_birth,
                                         const std::function<CreateEntityResult()>& create) {
     detail::RequireEntityLifecycleBridge();
@@ -342,6 +353,15 @@ void EntityCreationSession::CreateOwned(GameWorld* world, EntityManager* manager
 }
 void EntityCreationSession::Remove() {
     state_->status.removal_requested = true;
+}
+bool EntityCreationSession::SetShoesType(std::string_view shoes_type) {
+    auto& s = *state_;
+    if (!s.carrier || !s.status.create_returned || s.status.removal_requested || s.status.closed)
+        return false;
+    for (const auto& entity : s.status.entities)
+        if (entity.disposed || TrackedEntities().IsDisposed(entity.token))
+            return false;
+    return s.carrier->SetShoesType(shoes_type);
 }
 void EntityCreationSession::Service(const WorldFrame& frame) {
     auto& s = *state_;

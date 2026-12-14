@@ -11,9 +11,12 @@ void Check(bool value) {
 }
 struct Client final : RuntimeClient {
     unsigned frames = 0, stops = 0;
-    bool fail = false, done = false;
+    bool fail = false, done = false, wants_pre_world = false;
     std::function<void()> during;
     std::function<void()> before, after;
+    bool WantsPreWorldFrames() const noexcept override {
+        return wants_pre_world;
+    }
     void Prepare(RuntimeMetadata&) override {
         Check(false);
     }
@@ -156,6 +159,27 @@ int main() try {
     observer->after = {};
     observed.Deliver({}, report);
     Check(observer_record->Read().phase == RuntimeHostPhase::Stopped);
+
+    // Stage 1 pre-world frames only reach clients that opt in via WantsPreWorldFrames().
+    detail::RuntimeClients staged;
+    auto world_only = std::make_shared<Client>();
+    auto early_ready = std::make_shared<Client>();
+    early_ready->wants_pre_world = true;
+    auto r_world = staged.Add(world_only);
+    auto r_early = staged.Add(early_ready);
+    staged.PreparePending(prepare);
+    staged.PublishPrepared();
+    WorldFrame pre_world_frame{};
+    pre_world_frame.pre_world = true;
+    staged.Deliver(pre_world_frame, report);
+    Check(world_only->frames == 0 && early_ready->frames == 1);
+    r_early->stop = true;
+    early_ready->done = true;
+    staged.Deliver(pre_world_frame, report);
+    Check(r_early->Read().phase == RuntimeHostPhase::Stopped && world_only->frames == 0);
+    staged.Deliver(WorldFrame{}, report);
+    Check(world_only->frames == 1 && r_world->Read().phase == RuntimeHostPhase::Running);
+
     std::cout << "Per-client prepare/stop/failure isolation, late registration and callback reentry passed; no game.\n";
     return 0;
 } catch (const std::exception& e) {

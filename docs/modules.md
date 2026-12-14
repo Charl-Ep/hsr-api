@@ -7,15 +7,16 @@ Public headers are under `include/hksr/<module>`. Implementations and tests use 
 | `math` | Position and quaternion values |
 | `metadata`, `managed` | IL2CPP declarations, managed inputs and reference ownership |
 | `runtime`, `world` | Runtime clients, official frames, map identity and transforms |
-| `entity` | Map-NPC, story, partner and independent visual/exploration creation, entity generations and retirement |
-| `model` | Model observations, Art admission, baseline capture, model transitions, secondary motion and segment contact |
+| `entity` | Map-NPC, story, partner, monster and independent visual/exploration creation, entity generations and retirement |
+| `model` | Model observations, Art admission and assembly, baseline capture, model transitions, secondary motion and segment contact |
 | `animation` | Animator and FreeStyle access, independent clip graphs, expression profiles, controller resources and source catalogs |
 | `presentation/events` | Event registrations, baseline supplements and private configuration projection |
 | `presentation/timeline` | Timeline graphs, registries and playback ownership |
 | `presentation/effects` | Effect requests, completion and cleanup |
 | `presentation/audio` | AudioManager requests, callback receipts and cancellation |
 | `control` | Placement, exploration navigation, gaze, partner relations and mouse mode |
-| `unity` | Components, meshes, materials, renderers and resource lifetimes |
+| `unity` | Components, meshes, materials, renderers, cameras, render targets, PlayerLoop callbacks and resource lifetimes |
+| `rendering` | Scoped graphics and post-processing overrides |
 | `platform` | Native hook infrastructure |
 | `serialization` | Unity component-document encoding and reference remapping |
 

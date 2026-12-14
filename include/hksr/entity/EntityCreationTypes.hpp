@@ -71,11 +71,13 @@ struct ExplorationClipOverride {
     std::string logical_path;
     std::string bundle_file;
     std::string asset_address;
+    std::uint64_t bundle_offset = 0;
 };
 struct ExplorationControllerConfig {
     ExplorationControllerMode mode = ExplorationControllerMode::Template;
     std::string bundle_file;
     std::string asset_address;
+    std::uint64_t bundle_offset = 0;
     // Defaults to true for Template mode and false for ArtEmbedded / CustomBundle.
     std::optional<bool> bind_common_clips = {};
     // Map from locomotion slot key (e.g. "StandBy", "Walk", "Run") or original clip
@@ -106,6 +108,23 @@ struct PartnerCreateInput {
     EntityManager* manager = nullptr;
     EntityToken summoner;
     std::string model_path, character_config;
+};
+enum class BattleActorKind : std::int32_t {
+    Avatar = 0,
+    Monster = 1,
+    Servant = 2,
+};
+struct BattleActorCreateInput {
+    GameWorld* world = nullptr;
+    EntityManager* manager = nullptr;
+    BattleActorKind kind = BattleActorKind::Monster;
+    std::uint32_t character_id = 0;
+    std::string unique_name;
+    std::string model_path;
+    std::string character_config;
+    bool use_playable_graph_emo = false;
+    Position3 position;
+    Rotation4 rotation{0.f, 0.f, 0.f, 1.f};
 };
 struct EntityReceipt {
     EntityToken token;

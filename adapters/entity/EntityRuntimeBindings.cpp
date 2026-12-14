@@ -34,9 +34,16 @@ namespace detail {
 struct ExplorationCarrierLease::State {
     ExplorationControllerLease controller;
     ManagedRoots roots;
+    RuntimeMetadata* metadata = nullptr;
     void* model = nullptr;
     ManagedRootId model_root = 0;
     Method unload_model;
+    void* audio_surface = nullptr;
+    ManagedRootId audio_root = 0;
+    void* shoes_field = nullptr;
+    ManagedRootId shoes_field_root = 0;
+    Method set_shoes_field;
+    Method set_shoes_switch;
     bool unloaded = false;
 
     explicit State(ReferenceMethods refs) : controller(refs), roots(refs) {}
@@ -52,19 +59,51 @@ void ExplorationCarrierLease::UnloadModelBeforeRetirement() {
     native::CallVoid(state_->unload_model, state_->model);
 }
 
+bool ExplorationCarrierLease::SetShoesType(std::string_view shoes_type) {
+    if (!state_ || state_->unloaded || !state_->metadata || !state_->audio_surface || !state_->shoes_field ||
+        !state_->set_shoes_field.code || !state_->set_shoes_switch.code)
+        return false;
+    if (shoes_type.empty() || shoes_type.find('\0') != std::string_view::npos)
+        return false;
+    const std::string value(shoes_type);
+    const auto managed = state_->metadata->NewStringUtf8(value.c_str());
+    if (!managed.call.returned || !managed.object)
+        return false;
+    const auto str_root = state_->roots.Keep(managed.object);
+    struct TempRelease {
+        ManagedRoots& roots;
+        ManagedRootId id;
+        ~TempRelease() {
+            if (id && roots.Release(id).complete)
+                roots.Forget(id);
+        }
+    } release{state_->roots, str_root};
+    if (!state_->roots.Status(str_root).ready)
+        return false;
+    if (!native::CallVoid(state_->set_shoes_field, state_->shoes_field, state_->audio_surface, managed.object)
+             .returned)
+        return false;
+    return native::CallVoid(state_->set_shoes_switch, state_->audio_surface, managed.object).returned;
+}
+
 bool ExplorationCarrierLease::Close() {
     if (!state_)
         return true;
     bool ok = state_->controller.Close(false);
-    if (state_->model_root) {
-        if (state_->roots.Release(state_->model_root).complete) {
-            state_->roots.Forget(state_->model_root);
-            state_->model_root = 0;
-            state_->model = nullptr;
+    auto release_root = [&](ManagedRootId& id, void*& ptr) {
+        if (!id)
+            return;
+        if (state_->roots.Release(id).complete) {
+            state_->roots.Forget(id);
+            id = 0;
+            ptr = nullptr;
         } else {
             ok = false;
         }
-    }
+    };
+    release_root(state_->model_root, state_->model);
+    release_root(state_->audio_root, state_->audio_surface);
+    release_root(state_->shoes_field_root, state_->shoes_field);
     return ok;
 }
 
@@ -710,6 +749,33 @@ CreateEntityResult CreateVisualActor(RuntimeMetadata& m, ReferenceMethods refs, 
             const auto init_audio =
                 m.Resolve("", "DLLOHMOOHNE", "LMCEDCHJKFF", "System.Void", {"System.String", "System.Boolean"});
             require(native::CallVoid(init_audio, audio, shoes_str, false), "init carrier audio surface component");
+            try {
+                auto* shoes_field_obj = lookup_field("", "DLLOHMOOHNE", "CIHFBKDBKMA");
+                const auto set_shoes_field = field_access_for(shoes_field_obj).set_value;
+                const auto set_shoes_switch =
+                    m.Resolve("", "DLLOHMOOHNE", "OPFKJDMNIHB", "System.Void", {"System.String"});
+                if (set_shoes_field.code && set_shoes_switch.code) {
+                    const auto audio_root = lease->state_->roots.Keep(audio);
+                    const auto field_root = lease->state_->roots.Keep(shoes_field_obj);
+                    if (lease->state_->roots.Status(audio_root).ready &&
+                        lease->state_->roots.Status(field_root).ready) {
+                        lease->state_->metadata = &m;
+                        lease->state_->audio_surface = audio;
+                        lease->state_->audio_root = audio_root;
+                        lease->state_->shoes_field = shoes_field_obj;
+                        lease->state_->shoes_field_root = field_root;
+                        lease->state_->set_shoes_field = set_shoes_field;
+                        lease->state_->set_shoes_switch = set_shoes_switch;
+                    } else {
+                        if (audio_root && lease->state_->roots.Release(audio_root).complete)
+                            lease->state_->roots.Forget(audio_root);
+                        if (field_root && lease->state_->roots.Release(field_root).complete)
+                            lease->state_->roots.Forget(field_root);
+                    }
+                }
+            } catch (const std::exception& e) {
+                report_optional("exploration footstep audio switching", e);
+            }
         } catch (const std::exception& e) {
             report_optional("exploration footstep audio", e);
         }
@@ -756,6 +822,108 @@ CreateEntityResult CreateVisualActor(RuntimeMetadata& m, ReferenceMethods refs, 
         if (lease && lease->state_)
             lease->state_->controller.Close(true);
         lease->Close();
+        cleanup_handles();
+        throw;
+    }
+}
+
+CreateEntityResult CreateBattleActor(RuntimeMetadata& m, ReferenceMethods refs, const BattleActorCreateInput& input) {
+    ManagedRoots roots(refs);
+    std::vector<ManagedRootId> handles;
+    const auto cleanup_handles = [&] {
+        for (auto it = handles.rbegin(); it != handles.rend(); ++it)
+            if (*it)
+                roots.Release(*it);
+        handles.clear();
+    };
+    const auto keep = [&](ObjectResult value) -> void* {
+        if (!value.call.returned || !value.object)
+            throw std::runtime_error("battle actor managed object unavailable");
+        const auto id = roots.Keep(value.object);
+        handles.push_back(id);
+        if (!roots.Status(id).ready)
+            throw std::runtime_error("battle actor managed object retention failed");
+        return value.object;
+    };
+    const auto require = [](const CallResult& call, const char* step) {
+        if (!call.returned)
+            throw std::runtime_error(std::string(step) + " failed");
+    };
+
+    try {
+        constexpr const char* core = "RPG.GameCore";
+        constexpr int kBindingFlagsAll = 0x3c;
+        const auto get_field = ResolveReflectionFieldLookup(m);
+        const auto set_ref_field = [&](const char* type_name, void* obj, const char* field_name, void* val) {
+            for (const auto& f : m.ReadFields(core, type_name, true)) {
+                if (f.name == field_name) {
+                    auto* owner_type = keep(m.ManagedType(f.owner_namespace.c_str(), f.owner_name.c_str()));
+                    auto* fname = keep(m.NewStringUtf8(field_name));
+                    ObjectResult fi;
+                    fi.call = native::Call(get_field, &fi.object, owner_type, fname, kBindingFlagsAll);
+                    auto* field_obj = keep(fi);
+                    const auto concrete = m.ObjectType(field_obj);
+                    const auto access = ResolveReflectionFieldAccessMethods(m, field_obj);
+                    (void)concrete;
+                    require(native::CallVoid(access.set_value, field_obj, obj, val), field_name);
+                    return;
+                }
+            }
+            throw std::runtime_error(std::string("battle actor field unavailable: ") + field_name);
+        };
+
+        auto* cfg = keep(m.AllocateObject(core, "BattlePerformCreateActor"));
+        require(native::CallVoid(m.Resolve(core, "BattlePerformCreateActor", ".ctor", "System.Void", {}), cfg),
+                "construct BattlePerformCreateActor");
+
+        set_ref_field("BattlePerformCreateActor", cfg, "UniqueName", keep(m.NewStringUtf8(input.unique_name.c_str())));
+        set_ref_field("BattlePerformCreateActor", cfg, "ModelPath", keep(m.NewStringUtf8(input.model_path.c_str())));
+        set_ref_field("BattlePerformCreateActor", cfg, "JsonPath",
+                      keep(m.NewStringUtf8(input.character_config.c_str())));
+
+        const auto type_off = RequireFieldOffset(m, core, "BattlePerformCreateActor", "CharacterType");
+        const auto id_off = RequireFieldOffset(m, core, "BattlePerformCreateActor", "CharacterID");
+        const auto emo_off = RequireFieldOffset(m, core, "BattlePerformCreateActor", "UsePlayableGraphEmo");
+        const auto override_off = RequireFieldOffset(m, core, "BattlePerformCreateActor", "OverridePrefab");
+
+        const auto kind_val = static_cast<std::int32_t>(input.kind);
+        const auto id_val = input.character_id;
+        const unsigned char emo_val = input.use_playable_graph_emo ? 1 : 0;
+        const unsigned char override_val = !input.model_path.empty() ? 1 : 0;
+
+        std::memcpy(static_cast<char*>(cfg) + type_off, &kind_val, sizeof(kind_val));
+        std::memcpy(static_cast<char*>(cfg) + id_off, &id_val, sizeof(id_val));
+        std::memcpy(static_cast<char*>(cfg) + emo_off, &emo_val, sizeof(emo_val));
+        std::memcpy(static_cast<char*>(cfg) + override_off, &override_val, sizeof(override_val));
+
+        const auto create_bp = m.Resolve(core, "EntityManagerExtension", "CreateBattlePerformActorEntity",
+                                         "RPG.GameCore.GameEntity",
+                                         {"RPG.GameCore.EntityManager", "RPG.GameCore.BattlePerformCreateActor"},
+                                         MethodKind::Static);
+
+        CreateEntityResult result;
+        result.call = native::Call(create_bp, &result.entity, input.manager, cfg);
+        if (result.call.returned && result.entity) {
+            try {
+                const auto get_comp = m.Resolve(core, "GameEntity", "GetComponent", "RPG.GameCore.GameComponentBase",
+                                                {"System.Type"});
+                auto* tr_type = keep(m.ManagedType(core, "TransformComponent"));
+                ObjectResult tr_res;
+                tr_res.call = native::Call(get_comp, &tr_res.object, result.entity, tr_type);
+                if (tr_res.call.returned && tr_res.object) {
+                    auto* tr = keep(tr_res);
+                    const auto place = m.Resolve(core, "TransformComponent", "ForceSetTransform", "System.Void",
+                                                 {"UnityEngine.Vector3", "UnityEngine.Quaternion"});
+                    auto pos = input.position;
+                    auto rot = input.rotation;
+                    native::CallVoid(place, tr, &pos, &rot);
+                }
+            } catch (...) {
+            }
+        }
+        cleanup_handles();
+        return result;
+    } catch (...) {
         cleanup_handles();
         throw;
     }

@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace hksr::api {
-enum class VisualObjectType { GameObject, Animator, Transform, Material, Texture2D, Mesh, SkinnedMeshRenderer };
+enum class VisualObjectType { GameObject, Animator, Transform, Material, Texture2D, Mesh, SkinnedMeshRenderer, Shader };
 HKSR_API ObjectResult ResolveVisualObjectType(ManagedObjects& objects, VisualObjectType type);
 HKSR_API ObjectResult AllocateVisualObject(ManagedObjects& objects, VisualObjectType type);
 

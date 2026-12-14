@@ -17,6 +17,7 @@ struct WorldFrame {
     Observed<void*> adventure_phase;
     Observed<bool> disposing, battle, paused, in_tick;
     std::uint64_t sequence = 0; // delivered official-update boundary, not a timer
+    bool pre_world = false;     // true for Stage 1 Unity engine frames delivered before/without GameWorld
 };
 struct WorldFrameMethods {
     Method late_update, manager, disposing, battle, paused, in_tick;

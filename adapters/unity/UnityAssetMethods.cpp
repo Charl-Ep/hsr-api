@@ -7,6 +7,14 @@ MeshTemplateMethods ResolveMeshTemplateMethods(MethodResolver& source) {
                                     {"UnityEngine.Object"}, MethodKind::Static),
                           b.Resolve("UnityEngine", "Mesh", "get_vertexCount", "System.Int32", {}),
                           b.Resolve("UnityEngine", "Mesh", "get_blendShapeCount", "System.Int32", {})};
+    try {
+        m.shape_name = source.Resolve("UnityEngine", "Mesh", "GetBlendShapeName", "System.String", {"System.Int32"});
+    } catch (...) {
+    }
+    try {
+        m.shape_index = source.Resolve("UnityEngine", "Mesh", "GetBlendShapeIndex", "System.Int32", {"System.String"});
+    } catch (...) {
+    }
     m.binding_errors = b.Errors();
     return m;
 }
@@ -51,27 +59,46 @@ TextureMethods ResolveTextureMethods(MethodResolver& source) {
 }
 MaterialMethods ResolveMaterialMethods(MethodResolver& source) {
     detail::ResolveBatch b(source);
-    MaterialMethods m{
-        b.Resolve("UnityEngine", "Material", "CreateWithMaterial", "System.Void",
-                  {"UnityEngine.Material", "UnityEngine.Material"}, MethodKind::Static),
-        b.Resolve("UnityEngine", "Shader", "PropertyToID", "System.Int32", {"System.String"}, MethodKind::Static),
-        b.Resolve("UnityEngine", "Material", "HasProperty", "System.Boolean", {"System.Int32"}),
-        b.Resolve("UnityEngine", "Material", "SetTexture", "System.Void", {"System.Int32", "UnityEngine.Texture"}),
-        b.Resolve("UnityEngine", "Material", "SetTextureScale", "System.Void", {"System.Int32", "UnityEngine.Vector2"}),
-        b.Resolve("UnityEngine", "Material", "SetTextureOffset", "System.Void",
-                  {"System.Int32", "UnityEngine.Vector2"})};
+    MaterialMethods m{};
+    m.copy = b.Resolve("UnityEngine", "Material", "CreateWithMaterial", "System.Void",
+                       {"UnityEngine.Material", "UnityEngine.Material"}, MethodKind::Static);
+    m.property_id = b.Resolve("UnityEngine", "Shader", "PropertyToID", "System.Int32", {"System.String"},
+                              MethodKind::Static);
+    m.has_property = b.Resolve("UnityEngine", "Material", "HasProperty", "System.Boolean", {"System.Int32"});
+    m.set_texture = b.Resolve("UnityEngine", "Material", "SetTexture", "System.Void",
+                              {"System.Int32", "UnityEngine.Texture"});
+    m.scale = b.Resolve("UnityEngine", "Material", "SetTextureScale", "System.Void",
+                        {"System.Int32", "UnityEngine.Vector2"});
+    m.offset = b.Resolve("UnityEngine", "Material", "SetTextureOffset", "System.Void",
+                         {"System.Int32", "UnityEngine.Vector2"});
+    m.create_from_shader = b.Resolve("UnityEngine", "Material", "CreateWithShader", "System.Void",
+                                     {"UnityEngine.Material", "UnityEngine.Shader"}, MethodKind::Static);
+    m.set_float = b.Resolve("UnityEngine", "Material", "SetFloat", "System.Void", {"System.Int32", "System.Single"});
+    m.set_int = b.Resolve("UnityEngine", "Material", "SetInt", "System.Void", {"System.Int32", "System.Int32"});
+    m.set_color =
+        b.Resolve("UnityEngine", "Material", "SetColor", "System.Void", {"System.Int32", "UnityEngine.Color"});
+    m.set_vector =
+        b.Resolve("UnityEngine", "Material", "SetVector", "System.Void", {"System.Int32", "UnityEngine.Vector4"});
+    m.enable_keyword = b.Resolve("UnityEngine", "Material", "EnableKeyword", "System.Void", {"System.String"});
+    m.disable_keyword = b.Resolve("UnityEngine", "Material", "DisableKeyword", "System.Void", {"System.String"});
+    m.set_render_queue = b.Resolve("UnityEngine", "Material", "set_renderQueue", "System.Void", {"System.Int32"});
+    m.set_pass_enabled = b.Resolve("UnityEngine", "Material", "SetShaderPassEnabled", "System.Void",
+                                   {"System.String", "System.Boolean"});
     m.binding_errors = b.Errors();
     return m;
 }
 ShaderMethods ResolveShaderMethods(MethodResolver& source) {
     detail::ResolveBatch b(source);
-    ShaderMethods m{b.Resolve("UnityEngine", "Material", "get_shader", "UnityEngine.Shader", {}),
-                    b.Resolve("UnityEngine", "Shader", "GetPropertyCount", "System.Int32", {}),
-                    b.Resolve("UnityEngine", "Shader", "GetPropertyNameId", "System.Int32", {"System.Int32"}),
-                    b.Resolve("UnityEngine", "Shader", "GetPropertyType", "UnityEngine.Rendering.ShaderPropertyType",
-                              {"System.Int32"}),
-                    b.Resolve("UnityEngine", "Shader", "GetPropertyTextureDimension",
-                              "UnityEngine.Rendering.TextureDimension", {"System.Int32"})};
+    ShaderMethods m{};
+    m.material_shader = b.Resolve("UnityEngine", "Material", "get_shader", "UnityEngine.Shader", {});
+    m.count = b.Resolve("UnityEngine", "Shader", "GetPropertyCount", "System.Int32", {});
+    m.id = b.Resolve("UnityEngine", "Shader", "GetPropertyNameId", "System.Int32", {"System.Int32"});
+    m.type = b.Resolve("UnityEngine", "Shader", "GetPropertyType", "UnityEngine.Rendering.ShaderPropertyType",
+                       {"System.Int32"});
+    m.texture_dimension = b.Resolve("UnityEngine", "Shader", "GetPropertyTextureDimension",
+                                    "UnityEngine.Rendering.TextureDimension", {"System.Int32"});
+    m.find_loaded_all = b.Resolve("UnityEngine", "Resources", "FindObjectsOfTypeAll", "UnityEngine.Object[]",
+                                  {"System.Type"}, MethodKind::Static);
     m.binding_errors = b.Errors();
     return m;
 }

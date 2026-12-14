@@ -25,6 +25,7 @@ struct MeshCounts {
 };
 struct MeshTemplateMethods {
     Method clone, vertices, shapes;
+    Method shape_name, shape_index;
     std::vector<std::string> binding_errors;
 };
 class MeshTemplateAccess {
@@ -38,6 +39,9 @@ class MeshTemplateAccess {
     HKSR_API ObjectResult Clone(void* rooted_template_mesh) const;
     HKSR_API Observed<std::int32_t> VertexCount(void* mesh) const;
     HKSR_API Observed<std::int32_t> ShapeCount(void* mesh) const;
+    HKSR_API ObjectResult ShapeName(void* mesh, std::int32_t index) const;
+    HKSR_API Observed<std::int32_t> ShapeIndex(void* mesh, void* managed_name) const;
+    HKSR_API bool CanQueryShapes() const;
 
   private:
     std::shared_ptr<const MeshTemplateMethods> methods_;
@@ -100,10 +104,15 @@ class TextureAccess {
 };
 struct MaterialMethods {
     Method copy, property_id, has_property, set_texture, scale, offset;
+    Method create_from_shader, set_float, set_int, set_color, set_vector;
+    Method enable_keyword, disable_keyword, set_render_queue, set_pass_enabled;
     std::vector<std::string> binding_errors;
 };
 struct Float2 {
     float x, y;
+};
+struct Float4 {
+    float x, y, z, w;
 };
 class MaterialAccess {
   public:
@@ -112,8 +121,17 @@ class MaterialAccess {
     HKSR_API MaterialAccess(const MaterialAccess&) noexcept;
     HKSR_API MaterialAccess& operator=(const MaterialAccess&) noexcept;
     HKSR_API CallResult InitializeCopy(void* allocated_material, void* independent_template) const;
+    HKSR_API CallResult InitializeFromShader(void* allocated_material, void* shader) const;
     HKSR_API Observed<std::int32_t> PropertyId(void* managed_name) const;
     HKSR_API Observed<bool> HasProperty(void* material, std::int32_t id) const;
+    HKSR_API CallResult SetFloat(void* material, std::int32_t id, float value) const;
+    HKSR_API CallResult SetInt(void* material, std::int32_t id, std::int32_t value) const;
+    HKSR_API CallResult SetColor(void* material, std::int32_t id, Float4 value) const;
+    HKSR_API CallResult SetVector(void* material, std::int32_t id, Float4 value) const;
+    HKSR_API CallResult EnableKeyword(void* material, void* managed_keyword) const;
+    HKSR_API CallResult DisableKeyword(void* material, void* managed_keyword) const;
+    HKSR_API CallResult SetRenderQueue(void* material, std::int32_t queue) const;
+    HKSR_API CallResult SetShaderPassEnabled(void* material, void* managed_pass_name, bool enabled) const;
     HKSR_API CallResult Texture(void* material, std::int32_t id, void* texture) const;
     HKSR_API CallResult Scale(void* material, std::int32_t id, Float2 value) const;
     HKSR_API CallResult Offset(void* material, std::int32_t id, Float2 value) const;
@@ -123,6 +141,7 @@ class MaterialAccess {
 };
 struct ShaderMethods {
     Method material_shader, count, id, type, texture_dimension;
+    Method find_loaded_all;
     std::vector<std::string> binding_errors;
 };
 struct ShaderProperty {
@@ -143,6 +162,8 @@ class ShaderAccess {
     // Synchronous snapshot of the actual material's shader. Non-texture
     // properties do not call the texture-only dimension getter.
     HKSR_API ShaderProperties Inspect(void* rooted_material) const;
+    // Enumerates all currently loaded Shader instances via Resources.FindObjectsOfTypeAll.
+    HKSR_API ObjectResult FindLoadedAll(void* shader_managed_type) const;
 
   private:
     std::shared_ptr<const ShaderMethods> methods_;

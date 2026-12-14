@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "hksr-api",
+  "version": "@PROJECT_VERSION@",
+  "display_version": "@HKSR_API_DISPLAY_VERSION@",
+  "game_version": "@HKSR_API_TARGET_GAME_VERSION@",
+  "interface_generation": @HKSR_API_INTERFACE_GENERATION@,
+  "update": {
+    "manifest_urls": [
+      "https://github.com/Charl-Ep/hsr-api/releases/latest/download/manifest.json",
+      "https://sourceforge.net/projects/hksr-mods/files/hksr-api/latest/manifest.json/download"
+    ],
+    "public_key_hex": "66140e5ef51902545588c56cd3d567b59416606700f264cc5120024b1f06a973"
+  }
+}

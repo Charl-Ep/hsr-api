@@ -16,11 +16,26 @@ struct ExpressionPoseDefinition {
     std::string id;
     std::vector<ExpressionPoseWeight> brow, eye, mouth;
 };
+struct ExpressionClipBundleSource {
+    std::string bundle_file;
+    std::uint64_t bundle_offset = 0;
+};
+struct ExpressionMaskPaths {
+    std::vector<std::string> left_eye, right_eye, eye, left_brow, right_brow, mouth;
+};
+struct ExpressionDefaultClipNames {
+    std::string brow, eye, mouth, eye_close;
+};
 struct ExternalExpressionGraph {
-    // Empty loads graph_asset from the local game installation via AssetLeases;
-    // non-empty loads graph_asset from a local AssetBundle file.
+    // Legacy path: loads an EmoPlayableGraphConfig asset from game or bundle_file.
+    // Preferred Schema 3 path: populate clip_bundles + masks + defaults (zero
+    // MonoBehaviour serialization; later bundles override earlier clips by name).
     std::string bundle_file;
     std::string animator_path, face_path, mask_path;
+    std::vector<ExpressionClipBundleSource> clip_bundles;
+    ExpressionMaskPaths masks;
+    ExpressionDefaultClipNames defaults;
+    std::vector<std::string> brow_clips, eye_clips, mouth_clips;
 };
 struct CustomFullEmotionPose {
     std::string id;

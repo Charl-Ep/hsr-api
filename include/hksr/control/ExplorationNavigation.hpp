@@ -36,9 +36,20 @@ struct ExplorationEntityPose {
     float yaw_degrees = 0.f;
 };
 
+struct ExplorationMovementProfile {
+    bool valid = false;
+    float walk_speed = 0.96f;
+    float run_speed = 5.11f;
+    float sprint_speed = 7.50f;
+    float walk_stop_distance = 0.35f;
+    float run_stop_distance = 1.12f;
+    float sprint_stop_distance = 3.38f;
+};
+
 struct ExplorationNavTelemetry {
     bool has_navigation = false;
     bool on_navmesh = true;
+    bool in_standby_anim_zone = true;
     ExplorationGait motion = ExplorationGait::None;
     ExplorationNavState nav_state = ExplorationNavState::Unknown;
     Position3 position{};
@@ -57,6 +68,7 @@ struct ExplorationNavStatus {
     bool attached_navigation = false;
     bool has_navigation = false;
     bool on_navmesh = true;
+    bool in_standby_anim_zone = true;
     ExplorationGait motion = ExplorationGait::None;
     ExplorationNavState nav_state = ExplorationNavState::Ready;
     std::string error;
@@ -80,6 +92,7 @@ class ExplorationNavigationOperations {
     virtual void TurnInPlace(GameEntity* entity, Position3 world_direction) = 0;
     virtual std::optional<Position3> SampleNavMesh(GameEntity* entity, Position3 position, float max_distance) const = 0;
     virtual ExplorationEntityPose ReadEntityPose(GameEntity* entity) const = 0;
+    virtual ExplorationMovementProfile ReadMovementProfile(GameEntity* entity) const = 0;
     virtual ExplorationNavTelemetry ReadTelemetry(GameEntity* entity) const = 0;
     virtual bool ReleaseResources() = 0;
 };
@@ -109,6 +122,7 @@ class HKSR_API ExplorationNavigationSession {
     std::optional<Position3> SampleNavMesh(const WorldFrame& frame, Position3 position,
                                            float max_distance = 3.0f) const;
     ExplorationEntityPose ReadTargetPose(const WorldFrame& frame, GameEntity* target) const;
+    ExplorationMovementProfile ReadMovementProfile(const WorldFrame& frame, GameEntity* target = nullptr) const;
     ExplorationNavTelemetry PollTelemetry(const WorldFrame& frame);
     bool Close(const WorldFrame& frame);
     const ExplorationNavStatus& Status() const;

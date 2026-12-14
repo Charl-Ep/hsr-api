@@ -53,8 +53,13 @@ LocalAssetBundle::LocalAssetBundle(std::shared_ptr<RuntimeMetadata> m, Reference
     : LocalAssetBundle(std::make_unique<State>(m, r, life.alive, detail::ResolveLocalAssetBundleMethods(*m))) {}
 LocalAssetBundle::~LocalAssetBundle() { delete state_; }
 ObjectResult LocalAssetBundle::Load(const std::string& file, const std::string& address, void* type) {
+    return LoadAtOffset(file, 0, address, type);
+}
+ObjectResult LocalAssetBundle::LoadAtOffset(const std::string& file, std::uint64_t offset, const std::string& address,
+                                            void* type) {
     auto& s = *state_;
-    if (s.bundle && (file != s.file || s.bundle->retiring))
+    const std::string cache_key = offset == 0 ? file : (file + "#@" + std::to_string(offset));
+    if (s.bundle && (cache_key != s.file || s.bundle->retiring))
         throw std::logic_error("local bundle lease already bound or retiring");
     auto release_temp = [&](ManagedRootId id) {
         if (!id)
@@ -66,11 +71,11 @@ ObjectResult LocalAssetBundle::Load(const std::string& file, const std::string& 
     };
     if (!s.bundle) {
         auto& cache = Bundles();
-        const auto found = cache.find(file);
+        const auto found = cache.find(cache_key);
         if (found != cache.end()) {
             if (found->second->retiring || !found->second->object)
-                throw std::runtime_error("local bundle still retiring: " + file);
-            s.file = file;
+                throw std::runtime_error("local bundle still retiring: " + cache_key);
+            s.file = cache_key;
             s.bundle = found->second.get();
             ++s.bundle->users;
         } else {
@@ -83,14 +88,23 @@ ObjectResult LocalAssetBundle::Load(const std::string& file, const std::string& 
                 throw std::runtime_error("local bundle path retention failed");
             }
             void* opened_object = nullptr;
-            const auto opened = native::Call(s.methods.open, &opened_object, path.object);
+            CallResult opened{};
+            if (offset == 0) {
+                opened = native::Call(s.methods.open, &opened_object, path.object);
+            } else {
+                if (!s.methods.open_offset.code) {
+                    release_temp(path_root);
+                    throw std::runtime_error("local bundle offset open binding unavailable");
+                }
+                opened = native::Call(s.methods.open_offset, &opened_object, path.object, std::uint32_t{0}, offset);
+            }
             release_temp(path_root);
             if (!opened.returned || !opened_object)
-                throw std::runtime_error("local bundle open failed: " + file);
+                throw std::runtime_error("local bundle open failed: " + cache_key);
             auto entry = std::make_unique<Bundle>(s.references);
             entry->object = opened_object;
-            s.file = file;
-            s.bundle = cache.emplace(file, std::move(entry)).first->second.get();
+            s.file = cache_key;
+            s.bundle = cache.emplace(cache_key, std::move(entry)).first->second.get();
             auto& bundle = *s.bundle;
             bundle.bundle_root = bundle.roots.Keep(bundle.object);
             if (!bundle.roots.Status(bundle.bundle_root).ready)
@@ -108,6 +122,67 @@ ObjectResult LocalAssetBundle::Load(const std::string& file, const std::string& 
     ObjectResult result;
     result.call = native::Call(s.methods.load, &result.object, s.bundle->object, name.object, type);
     release_temp(id);
+    return result;
+}
+ObjectResult LocalAssetBundle::LoadAll(const std::string& file, std::uint64_t offset, void* type) {
+    auto& s = *state_;
+    if (!s.methods.load_all.code)
+        throw std::runtime_error("local bundle LoadAllAssets binding unavailable");
+    const std::string cache_key = offset == 0 ? file : (file + "#@" + std::to_string(offset));
+    if (s.bundle && (cache_key != s.file || s.bundle->retiring))
+        throw std::logic_error("local bundle lease already bound or retiring");
+    auto release_temp = [&](ManagedRootId id) {
+        if (!id)
+            return;
+        if (s.roots.Release(id).complete)
+            s.roots.Forget(id);
+        else
+            s.inputs.push_back(id);
+    };
+    if (!s.bundle) {
+        auto& cache = Bundles();
+        const auto found = cache.find(cache_key);
+        if (found != cache.end()) {
+            if (found->second->retiring || !found->second->object)
+                throw std::runtime_error("local bundle still retiring: " + cache_key);
+            s.file = cache_key;
+            s.bundle = found->second.get();
+            ++s.bundle->users;
+        } else {
+            const auto path = s.metadata->NewStringUtf8(file.c_str());
+            if (!path.call.returned || !path.object)
+                throw std::runtime_error("local bundle path allocation failed");
+            const auto path_root = s.roots.Keep(path.object);
+            if (!s.roots.Status(path_root).ready) {
+                release_temp(path_root);
+                throw std::runtime_error("local bundle path retention failed");
+            }
+            void* opened_object = nullptr;
+            CallResult opened{};
+            if (offset == 0) {
+                opened = native::Call(s.methods.open, &opened_object, path.object);
+            } else {
+                if (!s.methods.open_offset.code) {
+                    release_temp(path_root);
+                    throw std::runtime_error("local bundle offset open binding unavailable");
+                }
+                opened = native::Call(s.methods.open_offset, &opened_object, path.object, std::uint32_t{0}, offset);
+            }
+            release_temp(path_root);
+            if (!opened.returned || !opened_object)
+                throw std::runtime_error("local bundle open failed: " + cache_key);
+            auto entry = std::make_unique<Bundle>(s.references);
+            entry->object = opened_object;
+            s.file = cache_key;
+            s.bundle = cache.emplace(cache_key, std::move(entry)).first->second.get();
+            auto& bundle = *s.bundle;
+            bundle.bundle_root = bundle.roots.Keep(bundle.object);
+            if (!bundle.roots.Status(bundle.bundle_root).ready)
+                throw std::runtime_error("local bundle retention failed");
+        }
+    }
+    ObjectResult result;
+    result.call = native::Call(s.methods.load_all, &result.object, s.bundle->object, type);
     return result;
 }
 bool LocalAssetBundle::Close() {

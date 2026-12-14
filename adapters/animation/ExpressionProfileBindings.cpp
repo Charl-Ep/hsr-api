@@ -106,6 +106,18 @@ ExternalExpressionBindings ResolveExternalExpressionBindings(RuntimeMetadata &m,
     out.mask = m.Resolve(graph, "SetMaskRenderer", "System.Void", {"UnityEngine.SkinnedMeshRenderer"});
     out.enabled = m.Resolve("UnityEngine", "Behaviour", "set_enabled", "System.Void", {"System.Boolean"});
     out.find_field = hksr::api::detail::ResolveReflectionFieldLookup(m);
+    try {
+        out.clip_type = m.FindType("UnityEngine", "AnimationClip");
+        out.mask_type = m.FindType("UnityEngine", "AvatarMask");
+        out.mask_ctor = m.Resolve("UnityEngine", "AvatarMask", ".ctor", "System.Void", {});
+        out.mask_set_count =
+            m.Resolve("UnityEngine", "AvatarMask", "set_transformCount", "System.Void", {"System.Int32"});
+        out.mask_set_path = m.Resolve("UnityEngine", "AvatarMask", "SetTransformPath", "System.Void",
+                                      {"System.Int32", "System.String"});
+        out.mask_set_active = m.Resolve("UnityEngine", "AvatarMask", "SetTransformActive", "System.Void",
+                                        {"System.Int32", "System.Boolean"});
+    } catch (...) {
+    }
     return out;
 }
 CustomFullEmotionBindings ResolveCustomFullEmotionBindings(RuntimeMetadata &m) {

@@ -34,6 +34,13 @@ class CatalogDisplay {
                                                {"System.UInt32"}), npc));
         return Localize(row, "DefaultNPCName");
     }
+    std::string MonsterName(std::uint32_t template_id) {
+        CatalogAccess::Scope scope(a_);
+        auto* row = scope.Keep(a_.Call(
+            a_.Static("MonsterTemplateExcelTable", "GetData", "RPG.GameCore.MonsterTemplateRow", {"System.UInt32"}),
+            template_id));
+        return Localize(row, "MonsterName");
+    }
     std::string DefaultSkinName(std::uint32_t avatar) {
         CatalogAccess::Scope scope(a_);
         auto* row = scope.Keep(a_.Call(a_.Static("AvatarExcelTable", "GetData", "RPG.GameCore.AvatarRow",

@@ -62,28 +62,6 @@ std::string FormatCommonLocomotionClipPath(ExplorationArchetype archetype, std::
            std::string(suffix) + ".fbx";
 }
 
-const char* LegacyFallbackControllerPath(ExplorationArchetype archetype) {
-    switch (archetype) {
-    case ExplorationArchetype::Male:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Argenti_00/NPC_Avatar_Argenti_00_AniController.controller";
-    case ExplorationArchetype::Lady:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Himeko_00/NPC_Avatar_Himeko_00_AniController.controller";
-    case ExplorationArchetype::Lad:
-        return "Characters/CharacterPrefabs/NPC/Avatar/DanHeng_00/NPC_Avatar_DanHeng_00_AniController.controller";
-    case ExplorationArchetype::Miss:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Robin_00/NPC_Avatar_Robin_00_AniController.controller";
-    case ExplorationArchetype::Maid:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Robin_00/NPC_Avatar_Robin_00_AniController.controller";
-    case ExplorationArchetype::Boy:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Yanqing_00/NPC_Avatar_Yanqing_00_AniController.controller";
-    case ExplorationArchetype::Girl:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Klara_00/NPC_Avatar_Klara_00_AniController.controller";
-    case ExplorationArchetype::Kid:
-        return "Characters/CharacterPrefabs/NPC/Avatar/Hook_00/NPC_Avatar_Hook_00_AniController.controller";
-    }
-    throw std::invalid_argument("unsupported exploration carrier archetype");
-}
-
 ExplorationControllerLease::ExplorationControllerLease(ReferenceMethods refs) : assets(refs), roots(refs) {}
 ExplorationControllerLease::~ExplorationControllerLease() = default;
 
@@ -224,15 +202,16 @@ void* AcquireExplorationController(RuntimeMetadata& m, ReferenceMethods refs, co
         }
     } cleanup{temp_roots, temp_handles};
 
-    const auto open_bundle = [&](const std::string& file) -> LocalAssetBundle& {
-        auto it = lease.bundles.find(file);
+    const auto open_bundle = [&](const std::string& file, std::uint64_t offset) -> LocalAssetBundle& {
+        const std::string key = offset == 0 ? file : (file + "#@" + std::to_string(offset));
+        auto it = lease.bundles.find(key);
         if (it != lease.bundles.end())
             return *it->second;
         if (!bundle_factory)
             bundle_factory = LocalAssetBundle::Bind(m);
         auto b = bundle_factory();
         auto* raw = b.get();
-        lease.bundles.emplace(file, std::move(b));
+        lease.bundles.emplace(key, std::move(b));
         return *raw;
     };
 
@@ -260,35 +239,29 @@ void* AcquireExplorationController(RuntimeMetadata& m, ReferenceMethods refs, co
         if (ctrl_cfg.bundle_file.empty() || ctrl_cfg.asset_address.empty())
             throw std::invalid_argument("CustomBundle controller mode requires bundle_file and asset_address");
         auto* ctrl_type = keep(m.ManagedType(unity, "RuntimeAnimatorController"), "RuntimeAnimatorController type");
-        auto& bundle = open_bundle(ctrl_cfg.bundle_file);
-        auto loaded = bundle.Load(ctrl_cfg.bundle_file, ctrl_cfg.asset_address, ctrl_type);
+        auto& bundle = open_bundle(ctrl_cfg.bundle_file, ctrl_cfg.bundle_offset);
+        auto loaded = bundle.LoadAtOffset(ctrl_cfg.bundle_file, ctrl_cfg.bundle_offset, ctrl_cfg.asset_address,
+                                          ctrl_type);
         if (!loaded.call.returned || !loaded.object)
             throw std::runtime_error("custom exploration controller unavailable: " + ctrl_cfg.bundle_file + " @ " +
                                      ctrl_cfg.asset_address);
         base_controller = keep(loaded, "custom RuntimeAnimatorController");
     } else {
-        // ExplorationControllerMode::Template (Plan A default)
+        // ExplorationControllerMode::Template (requires framework-owned generic template bundle;
+        // specific-character controller fallbacks are intentionally not supported).
+        if (ctrl_cfg.bundle_file.empty())
+            throw std::invalid_argument(
+                "exploration Template controller mode requires bundle_file (Assets/exploration-base-controller.bundle)");
         auto* ctrl_type = keep(m.ManagedType(unity, "RuntimeAnimatorController"), "RuntimeAnimatorController type");
-        if (!ctrl_cfg.bundle_file.empty()) {
-            const std::string addr = ctrl_cfg.asset_address.empty()
-                                         ? std::string(DefaultExplorationTemplateAssetAddress())
-                                         : ctrl_cfg.asset_address;
-            auto& bundle = open_bundle(ctrl_cfg.bundle_file);
-            auto loaded = bundle.Load(ctrl_cfg.bundle_file, addr, ctrl_type);
-            if (!loaded.call.returned || !loaded.object)
-                throw std::runtime_error("exploration template controller unavailable: " + ctrl_cfg.bundle_file +
-                                         " @ " + addr);
-            base_controller = keep(loaded, "template RuntimeAnimatorController");
-        } else {
-            // Legacy fallback when caller omitted template bundle_file.
-            const char* legacy_path = LegacyFallbackControllerPath(cfg.archetype);
-            auto* path_str = keep(m.NewStringUtf8(legacy_path), "legacy controller path");
-            const auto lid = lease.assets.Acquire(path_str, ctrl_type, false);
-            lease.asset_leases.push_back(lid);
-            base_controller = lease.assets.Object(lid);
-            if (!base_controller)
-                throw std::runtime_error(std::string("exploration archetype controller unavailable: ") + legacy_path);
-        }
+        const std::string addr = ctrl_cfg.asset_address.empty()
+                                     ? std::string(DefaultExplorationTemplateAssetAddress())
+                                     : ctrl_cfg.asset_address;
+        auto& bundle = open_bundle(ctrl_cfg.bundle_file, ctrl_cfg.bundle_offset);
+        auto loaded = bundle.LoadAtOffset(ctrl_cfg.bundle_file, ctrl_cfg.bundle_offset, addr, ctrl_type);
+        if (!loaded.call.returned || !loaded.object)
+            throw std::runtime_error("exploration template controller unavailable: " + ctrl_cfg.bundle_file +
+                                     " @ " + addr);
+        base_controller = keep(loaded, "template RuntimeAnimatorController");
     }
 
     if (preserve_art_without_rebind)
@@ -360,7 +333,9 @@ void* AcquireExplorationController(RuntimeMetadata& m, ReferenceMethods refs, co
     const auto acquire_clip = [&](const std::string& slot_label, const DesiredClip& want) -> void* {
         const std::string cache_key = want.source.bundle_file.empty()
                                           ? ("L:" + want.source.logical_path)
-                                          : ("B:" + want.source.bundle_file + "|" + want.source.asset_address);
+                                          : ("B:" + want.source.bundle_file + "#@" +
+                                             std::to_string(want.source.bundle_offset) + "|" +
+                                             want.source.asset_address);
         if (auto found = loaded_clips.find(cache_key); found != loaded_clips.end())
             return found->second;
 
@@ -370,8 +345,9 @@ void* AcquireExplorationController(RuntimeMetadata& m, ReferenceMethods refs, co
             source_desc = want.source.bundle_file + " @ " + want.source.asset_address;
             if (want.source.asset_address.empty())
                 throw std::invalid_argument("clip override for " + slot_label + " requires asset_address");
-            auto& bundle = open_bundle(want.source.bundle_file);
-            auto res = bundle.Load(want.source.bundle_file, want.source.asset_address, clip_type);
+            auto& bundle = open_bundle(want.source.bundle_file, want.source.bundle_offset);
+            auto res = bundle.LoadAtOffset(want.source.bundle_file, want.source.bundle_offset,
+                                           want.source.asset_address, clip_type);
             if (res.call.returned && res.object)
                 clip = keep(res, "override AnimationClip");
         } else if (!want.source.logical_path.empty()) {

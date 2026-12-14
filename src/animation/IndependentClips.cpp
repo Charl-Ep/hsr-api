@@ -5,6 +5,7 @@
 #include <hksr/native/Invocation.hpp>
 #include <hksr/managed/ManagedRoots.hpp>
 #include <hksr/unity/AssetLeases.hpp>
+#include <hksr/unity/LocalAssetBundle.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -51,6 +52,9 @@ struct IndependentClips::State {
     double output_fade_start_clock = 0.0;
     bool stop_on_output_fade_done = false;
     std::map<std::string, AssetLeaseId> loaded;
+    LocalAssetBundle::Factory bundle_factory;
+    std::map<std::string, std::unique_ptr<LocalAssetBundle>> bundles;
+    std::map<std::string, void*> bundle_clips;
     std::vector<ManagedRootId> inputs;
     void* animator = nullptr;
     void* clip_type = nullptr;
@@ -82,6 +86,35 @@ struct IndependentClips::State {
         return result.object;
     }
     void* Load(const std::string& path) {
+        constexpr const char* kBundlePrefix = "bundle://";
+        if (path.rfind(kBundlePrefix, 0) == 0) {
+            if (const auto cached = bundle_clips.find(path); cached != bundle_clips.end())
+                return cached->second;
+            if (!bundle_factory)
+                throw std::runtime_error("local clip bundle factory unavailable");
+            const std::string rest = path.substr(9);
+            const auto p1 = rest.find('|');
+            const auto p2 = p1 == std::string::npos ? std::string::npos : rest.find('|', p1 + 1);
+            if (p1 == std::string::npos || p2 == std::string::npos)
+                throw std::invalid_argument("malformed bundle clip URI: " + path);
+            const std::string file = rest.substr(0, p1);
+            const std::uint64_t offset = std::stoull(rest.substr(p1 + 1, p2 - p1 - 1));
+            const std::string address = rest.substr(p2 + 1);
+            if (file.empty() || address.empty())
+                throw std::invalid_argument("incomplete bundle clip URI: " + path);
+            if (!clip_type)
+                clip_type = Hold(ResolveAnimationClipType(objects));
+            const std::string bkey = offset == 0 ? file : (file + "#@" + std::to_string(offset));
+            auto it = bundles.find(bkey);
+            if (it == bundles.end())
+                it = bundles.emplace(bkey, bundle_factory()).first;
+            auto loaded_clip = it->second->LoadAtOffset(file, offset, address, clip_type);
+            if (!loaded_clip.call.returned || !loaded_clip.object)
+                return nullptr;
+            void* kept = Hold(loaded_clip);
+            bundle_clips.emplace(path, kept);
+            return kept;
+        }
         if (const auto old = loaded.find(path); old != loaded.end()) {
             if (auto* asset = leases.Object(old->second))
                 return asset;
@@ -492,7 +525,12 @@ struct IndependentClips::State {
     }
 };
 
-IndependentClips::IndependentClips(RuntimeMetadata& m, ReferenceMethods r) : IndependentClips(m, m, r) {}
+IndependentClips::IndependentClips(RuntimeMetadata& m, ReferenceMethods r) : IndependentClips(m, m, r) {
+    try {
+        state_->bundle_factory = LocalAssetBundle::Bind(m);
+    } catch (...) {
+    }
+}
 IndependentClips::IndependentClips(MethodResolver& res, ManagedObjects& obj, ReferenceMethods r)
     : state_(std::make_unique<State>(res, obj, r)) {}
 IndependentClips::~IndependentClips() = default;
@@ -727,6 +765,13 @@ bool IndependentClips::Close() {
         } else
             ++it;
     }
-    return s.loaded.empty() && s.inputs.empty();
+    s.bundle_clips.clear();
+    for (auto it = s.bundles.begin(); it != s.bundles.end();) {
+        if (!it->second || it->second->Close())
+            it = s.bundles.erase(it);
+        else
+            ++it;
+    }
+    return s.loaded.empty() && s.inputs.empty() && s.bundles.empty();
 }
 } // namespace hksr::api::detail

@@ -3,12 +3,15 @@
 namespace hksr::api::detail {
 namespace {
 RuntimeField Field(RuntimeMetadata& m, RuntimeType owner, const char* name, const char* type,
-                   std::size_t* offset = nullptr) {
+                   std::size_t* offset = nullptr, bool prefix_match = false) {
     RuntimeField result;
+    const std::string expected = type ? type : "";
     for (const auto& row : m.ObserveFields(owner).fields)
         if (row.error.empty() && row.declaration.name == name) {
-            if (result || row.declaration.type != type || !row.declaration.flags_observed ||
-                (row.declaration.flags & 16))
+            const bool type_matches = prefix_match ? (row.declaration.type.rfind(expected, 0) == 0 &&
+                                                      row.declaration.type.size() > expected.size())
+                                                   : (row.declaration.type == expected);
+            if (result || !type_matches || !row.declaration.flags_observed || (row.declaration.flags & 16))
                 throw std::runtime_error(std::string("BGM sync field differs: ") + name);
             result = row.field;
             if (offset)
@@ -24,7 +27,7 @@ BgmSyncBindings ResolveBgmSyncBindings(RuntimeMetadata& m, const BgmSyncType& ty
     s.model_type = type("RPG.GameCore", "CharacterModelComponent").system;
     const auto component = type("", "CFFPEAALCPH");
     s.component_type = component.system;
-    const auto helper = Field(m, component.kind, "LNKLEKJPNHK", "CFFPEAALCPH.JJGHFDADLPD", &s.helper_offset);
+    const auto helper = Field(m, component.kind, "LNKLEKJPNHK", "CFFPEAALCPH.", &s.helper_offset, true);
     Field(m, m.FieldType(helper), "<Config>k__BackingField", "RPG.GameCore.SyncAnimWithBgm", &s.config_offset);
     s.start = m.Resolve("", "CFFPEAALCPH", "AEIPMJBPHNN", "System.Void", {"RPG.GameCore.SyncAnimWithBgm"});
     s.stop = m.Resolve("", "CFFPEAALCPH", "LGIDEBOBDIE", "System.Void", {});

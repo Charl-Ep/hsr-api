@@ -5,6 +5,7 @@
 #include <hksr/world/WorldFrames.hpp>
 #include <hksr/managed/ManagedObjects.hpp>
 #include <functional>
+#include <string_view>
 
 namespace hksr::api {
 class RuntimeMetadata;
@@ -24,11 +25,17 @@ class HKSR_API EntityCreationSession {
     void Create(const NpcCreateInput&);
     void Create(const StoryCreateInput&);
     void Create(const VisualActorCreateInput&);
+    // Creates a standalone official BattlePerform actor (Avatar/Monster/Servant)
+    // directly in Battle domain without requiring an Exploration shell.
+    void Create(const BattleActorCreateInput&);
     // Creates an official Partner owned by this client, not a gameplay summon
     // task. Member naming, attachment and visual initialization are separate.
     void Create(const PartnerCreateInput&);
     void Remove();
     void Service(const WorldFrame&);
+    // Dynamically switches footstep ShoesType on an active exploration carrier.
+    // Returns false when unavailable, retiring, or closed.
+    bool SetShoesType(std::string_view shoes_type);
     const EntityCreationStatus& Status() const;
     bool IsStory() const;
 

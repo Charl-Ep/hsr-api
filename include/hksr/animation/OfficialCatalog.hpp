@@ -26,6 +26,23 @@ struct AvatarCatalogRow {
     std::uint32_t avatar = 0;
     std::string character_config, prefab;
 };
+enum class MonsterRank : std::int32_t {
+    Unknown = 0,
+    Minion = 1,
+    MinionLv2 = 2,
+    Elite = 3,
+    LittleBoss = 4,
+    BigBoss = 5,
+};
+struct MonsterCatalogRow {
+    std::uint32_t id = 0, group_id = 0, camp_id = 0;
+    std::int32_t atlas_sort = 0;
+    MonsterRank rank = MonsterRank::Unknown;
+    std::string name, camp_name;
+    std::string character_config, prefab;
+    std::string manikin_prefab, manikin_config;
+    std::vector<std::uint32_t> npc_monsters;
+};
 struct CatalogIssue {
     std::int32_t index = -1;
     std::string operation, error;
@@ -40,12 +57,13 @@ struct CharacterCatalog {
     CatalogBatch<NpcCatalogRow> npcs;
     CatalogBatch<PlayerCatalogRow> players;
     CatalogBatch<AvatarCatalogRow> avatars;
+    CatalogBatch<MonsterCatalogRow> monsters;
 };
 struct TextInput {
     bool available = false;
     std::string value, error;
 };
-enum class CharacterNameKind { Npc, Player, Skin };
+enum class CharacterNameKind { Npc, Player, Skin, Monster };
 struct CharacterDisplayName {
     TextInput name, path_name, default_skin_name;
 };

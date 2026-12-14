@@ -3,9 +3,11 @@
 #include <hksr/entity/EntityFactory.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <memory>
+#include <string_view>
 
 namespace hksr::api {
 struct VisualActorCreateInput;
+struct BattleActorCreateInput;
 }
 
 namespace hksr::api::detail {
@@ -25,6 +27,9 @@ class ExplorationCarrierLease {
     // Unloads the attached model before MakeEntityDie so native OnModelArtUnloaded
     // cleanly releases Spring bindings, deformation casters, and shader transitions.
     void UnloadModelBeforeRetirement();
+    // Dynamically updates the exploration carrier's footstep ShoesType on the live
+    // audio surface component (both cached string field and Wwise switch state).
+    bool SetShoesType(std::string_view shoes_type);
     // Releases the standalone RuntimeAnimatorController asset lease and retained roots
     // after the owning entity has been disposed.
     bool Close();
@@ -35,6 +40,7 @@ class ExplorationCarrierLease {
 
 CreateEntityResult CreateVisualActor(RuntimeMetadata&, ReferenceMethods, const VisualActorCreateInput&,
                                      std::unique_ptr<ExplorationCarrierLease>& carrier);
+CreateEntityResult CreateBattleActor(RuntimeMetadata&, ReferenceMethods, const BattleActorCreateInput&);
 
 inline CreateEntityResult CallStoryActorFactory(Method factory, EntityManager* manager, void* graph, void* model,
                                                 void* name, void* config) {

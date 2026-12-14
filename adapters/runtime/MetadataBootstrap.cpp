@@ -66,16 +66,16 @@ bool BindTable(void** table, const Module& game, MetadataFunctions* result, Obje
         {63, "domain_get", &result->domain_get},
         {65, "domain_get_assemblies", &result->domain_get_assemblies},
         {22, "assembly_get_image", &result->assembly_get_image},
-        {169, "image_class_count", &result->image_class_count},
-        {170, "image_get_class", &result->image_get_class},
+        {180, "image_class_count", &result->image_class_count},
+        {181, "image_get_class", &result->image_get_class},
         {37, "class_get_name", &result->class_get_name},
         {39, "class_get_namespace", &result->class_get_namespace},
         {35, "class_get_methods", &result->class_get_methods},
-        {117, "method_get_name", &result->method_get_name},
-        {116, "method_return_type", &result->method_return_type},
-        {123, "method_param_count", &result->method_param_count},
-        {124, "method_get_param", &result->method_get_param},
-        {161, "type_get_name", &result->type_get_name},
+        {128, "method_get_name", &result->method_get_name},
+        {127, "method_return_type", &result->method_return_type},
+        {134, "method_param_count", &result->method_param_count},
+        {135, "method_get_param", &result->method_get_param},
+        {172, "type_get_name", &result->type_get_name},
         {13, "release_type_name", &result->release_type_name},
         {40, "class_get_parent", &result->class_get_parent},
         {31, "class_get_fields", &result->class_get_fields},
@@ -84,11 +84,11 @@ bool BindTable(void** table, const Module& game, MetadataFunctions* result, Obje
         {75, "field_get_offset", &result->field_get_offset},
         {72, "field_get_flags", &result->field_get_flags},
         {49, "class_from_type", &result->class_from_type},
-        {147, "string_new", &objects->string_new},
-        {130, "object_new", &objects->object_new},
+        {158, "string_new", &objects->string_new},
+        {141, "object_new", &objects->object_new},
         // Class-to-reflection conversion uses the class type descriptor.
         {51, "class_get_type", &objects->class_get_type},
-        {158, "type_get_object", &objects->type_get_object},
+        {169, "type_get_object", &objects->type_get_object},
     };
     for (const auto& slot : slots) {
         void* entry = nullptr;
@@ -142,9 +142,9 @@ RuntimeThreadMethods ThreadConnection() {
             void** result;
         };
         const Slot slots[] = {{63, "domain_get", &out.domain},
-                              {153, "thread_current", &out.current},
-                              {154, "thread_attach", &out.attach},
-                              {155, "thread_detach", &out.detach}};
+                              {164, "thread_current", &out.current},
+                              {165, "thread_attach", &out.attach},
+                              {166, "thread_detach", &out.detach}};
         for (const auto& slot : slots) {
             void* value = nullptr;
             if (table && CopyMemoryChecked(&value, table + slot.index, sizeof(value)) && game.Executable(value))

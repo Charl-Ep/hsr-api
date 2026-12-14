@@ -458,6 +458,24 @@ void TestCustomBundleDirectAndCommonOptIn(std::shared_ptr<RuntimeMetadata> meta)
         HKSR_TEST_CHECK(env.active_logical_assets == 0);
         HKSR_TEST_CHECK(env.live_handles == 0);
     }
+
+    // Template mode without bundle_file must fail cleanly (no specific-character fallback).
+    {
+        ExplorationCarrierConfig cfg2;
+        cfg2.archetype = ExplorationArchetype::Girl;
+        cfg2.controller.mode = ExplorationControllerMode::Template;
+        ExplorationControllerLease lease2(refs);
+        bool threw = false;
+        try {
+            AcquireExplorationController(*meta, refs, cfg2, nullptr, lease2, {}, factory);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        HKSR_TEST_CHECK(threw);
+        HKSR_TEST_CHECK(lease2.Close(true));
+        HKSR_TEST_CHECK(env.active_logical_assets == 0);
+        HKSR_TEST_CHECK(env.live_handles == 0);
+    }
 }
 
 } // namespace

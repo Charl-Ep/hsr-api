@@ -14,7 +14,7 @@ struct RuntimeHostStatus {
     RuntimeHostPhase phase = RuntimeHostPhase::Starting;
     RuntimeCapabilities capabilities;
     RuntimeThreadStatus attachment;
-    bool startup_finished = false, worker_finished = false, world_hook = false, resident = false;
+    bool startup_finished = false, worker_finished = false, world_hook = false, engine_hook = false, resident = false;
     unsigned long worker_thread = 0, consumer_thread = 0;
     std::uint64_t frames = 0, skipped_frames = 0, frame_failures = 0;
     std::vector<std::string> startup_errors;
@@ -26,6 +26,9 @@ class HKSR_API RuntimeClient {
     // Attached metadata worker, NOT Unity's world thread. Bind declarations
     // and construct native consumers only; do not create engine objects here.
     virtual void Prepare(RuntimeMetadata&) = 0;
+    // Opt in to Stage 1 engine frames delivered before/without a GameWorld
+    // (frame.world == nullptr). Defaults to false for world-only clients.
+    virtual bool WantsPreWorldFrames() const noexcept { return false; }
     // Optional observation scope around the batch: all BeforeFrame calls,
     // then all Frame calls, then AfterFrame in reverse order. A client's
     // failures are isolated; AfterFrame still runs after a throwing callback.

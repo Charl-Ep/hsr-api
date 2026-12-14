@@ -579,7 +579,9 @@ void TestNpcCreationSessions() {
             released_during_create |= roots.size() != retained;
         });
         creating = &actor;
+        Check(!actor.SetShoesType("heel"));
         actor.Create(input);
+        Check(!actor.SetShoesType("heel"));
         if (closed_during_create || released_during_create)
             std::cerr << "creation reentry closed=" << closed_during_create
                       << " released_inputs=" << released_during_create << '\n';

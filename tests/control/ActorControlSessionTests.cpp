@@ -879,6 +879,39 @@ void TestActorControlSession() {
     }
     api::TrackedEntities().Disposed(token);
     api::TrackedEntities().Forget(token);
+    // Regression: when an entity is disposed while GazeMode::Entity is active (no owned point_),
+    // Close() must not stall waiting for a pooled official LookAtIK to be destroyed.
+    // Conversely, GazeMode::Point (owned point_) must still wait until LookAtIK dies.
+    {
+        token = api::TrackedEntities().Track(reinterpret_cast<api::GameEntity*>(&actor));
+        actor.look.alive = true;
+        api::ActorControlSession session(token, frame.world,
+                                         {b.references, b.lifetime, b.entity, b.actor_control, b.placement});
+        session.Look({api::GazeMode::Entity, {}, 0});
+        session.Service(frame, services, reinterpret_cast<api::GameEntity*>(&other), true);
+        Check(session.Status().gaze == api::GazePhase::Following);
+        api::TrackedEntities().Disposed(token);
+        Check(actor.look.alive);
+        Check(session.Close(frame) && roots.empty());
+        api::TrackedEntities().Forget(token);
+    }
+    {
+        token = api::TrackedEntities().Track(reinterpret_cast<api::GameEntity*>(&actor));
+        actor.look.alive = true;
+        anchor.alive = true;
+        api::ActorControlSession session(token, frame.world,
+                                         {b.references, b.lifetime, b.entity, b.actor_control, b.placement});
+        session.Look({api::GazeMode::Point, {1, 2, 3}, 0});
+        session.Service(frame, services, nullptr, true);
+        Check(session.Status().gaze == api::GazePhase::Following);
+        api::TrackedEntities().Disposed(token);
+        Check(!session.Close(frame) && anchor.alive); // point_ still protected while look_ alive
+        actor.look.alive = false;
+        Check(!session.Close(frame) && !anchor.alive); // Destroy submitted, observed on next Close
+        Check(session.Close(frame) && roots.empty());
+        actor.look.alive = true;
+        api::TrackedEntities().Forget(token);
+    }
     std::cout << "SDK control session passed: actual post-flush hook, actor isolation, combined offsets, cancellation, "
                  "live pose, reusable point, target loss and policy restoration; local only.\n";
 }

@@ -32,6 +32,14 @@ ObjectResult RendererAccess::Bones(void* renderer) const {
 CallResult RendererAccess::SetBones(void* renderer, void* array) const {
     return native::CallVoid(methods_->set_bones, renderer, array);
 }
+Observed<float> RendererAccess::BlendShapeWeight(void* renderer, std::int32_t index) const {
+    Observed<float> result;
+    result.read = native::Call(methods_->get_blend_shape_weight, &result.value, renderer, index);
+    return result;
+}
+CallResult RendererAccess::SetBlendShapeWeight(void* renderer, std::int32_t index, float weight) const {
+    return native::CallVoid(methods_->set_blend_shape_weight, renderer, index, weight);
+}
 bool RendererAccess::CanOverrideMesh() const {
     return methods_->get_mesh.code && methods_->set_mesh.code;
 }
@@ -40,5 +48,8 @@ bool RendererAccess::CanOverrideMaterials() const {
 }
 bool RendererAccess::CanOverrideBones() const {
     return methods_->get_bones.code && methods_->set_bones.code;
+}
+bool RendererAccess::CanControlBlendShapes() const {
+    return methods_->get_blend_shape_weight.code && methods_->set_blend_shape_weight.code;
 }
 }

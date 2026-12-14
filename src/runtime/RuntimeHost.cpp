@@ -7,6 +7,7 @@
 #include "RuntimeClients.hpp"
 #include "../../adapters/world/WorldFrameBindings.hpp"
 #include "../../adapters/world/WorldFrameHookBridge.hpp"
+#include "../../adapters/world/EngineFrameHookBridge.hpp"
 #include "../platform/NativeHooks.hpp"
 #include <optional>
 #include <Windows.h>
@@ -108,7 +109,14 @@ struct Host {
                 frames = detail::ResolveWorldFrameBindings(*metadata);
                 for (const auto &error : frames.binding_errors)
                     Error(error.c_str());
-                BindWorldFrameHook(frames, {Deliver, FailedFrame, this});
+                if (frames.late_update.code)
+                    BindWorldFrameHook(frames, {Deliver, FailedFrame, this});
+                else
+                    detail::SetEngineFrameSink({Deliver, FailedFrame, this});
+                std::vector<std::string> engine_errors;
+                detail::BindEngineFrameBridge(*metadata, detail::DeliverEngineFrame, engine_errors);
+                for (const auto &error : engine_errors)
+                    Error(error.c_str());
             }
             clients.PreparePending([&](RuntimeClient &client) {
                 native::DiagnosticScope preparation("runtime.client.prepare");
@@ -119,8 +127,9 @@ struct Host {
             {
                 std::lock_guard<std::mutex> lock(status_mutex);
                 status.world_hook = detail::WorldFrameBridgeReady();
-                if (!status.world_hook)
-                    throw std::runtime_error("world-frame hook unavailable");
+                status.engine_hook = detail::EngineFrameBridgeReady();
+                if (!status.world_hook && !status.engine_hook)
+                    throw std::runtime_error("world-frame and engine-frame hooks unavailable");
             }
             success = true;
         } catch (const std::exception &error) {

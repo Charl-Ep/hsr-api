@@ -1,8 +1,8 @@
 # HksrApi
 
-Windows x64 C++ SDK for Honkai: Star Rail, exposed through `Hksr.Api.dll`. Current interface generation: 5.
+Windows x64 C++ SDK for Honkai: Star Rail, exposed through `Hksr.Api.dll`. Current interface generation: 6.
 
-The SDK provides runtime subscriptions, NPC, story, partner and independent visual/exploration actor creation, model and controller transitions, animation and expression profiles, navigation, effects, projectiles, placement, gaze and character catalogs.
+The SDK provides runtime subscriptions, NPC, story, partner, monster and independent visual/exploration actor creation, art assembly, model and controller transitions, animation and expression profiles, navigation, effects, projectiles, placement, gaze, character catalogs, and Unity camera/render-target/player-loop/graphics-override hooks.
 
 ## Development
 

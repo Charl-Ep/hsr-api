@@ -13,6 +13,17 @@ RendererMethods ResolveRendererMethods(MethodResolver& resolver) {
     methods.get_bones = batch.Resolve("UnityEngine", "SkinnedMeshRenderer", "get_bones", "UnityEngine.Transform[]", {});
     methods.set_bones =
         batch.Resolve("UnityEngine", "SkinnedMeshRenderer", "set_bones", "System.Void", {"UnityEngine.Transform[]"});
+    // BlendShape controls are optional; missing entries must not fail non-BlendShape renderers.
+    try {
+        methods.get_blend_shape_weight = resolver.Resolve("UnityEngine", "SkinnedMeshRenderer", "GetBlendShapeWeight",
+                                                          "System.Single", {"System.Int32"});
+    } catch (...) {
+    }
+    try {
+        methods.set_blend_shape_weight = resolver.Resolve("UnityEngine", "SkinnedMeshRenderer", "SetBlendShapeWeight",
+                                                          "System.Void", {"System.Int32", "System.Single"});
+    } catch (...) {
+    }
     methods.binding_errors = batch.Errors();
     return methods;
 }

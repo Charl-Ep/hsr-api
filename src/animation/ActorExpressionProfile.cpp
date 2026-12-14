@@ -22,15 +22,24 @@ void Validate(const ActorExpressionProfileInput &input) {
                 throw std::invalid_argument("invalid/duplicate custom full emotion pose");
         return;
     }
-    // Explicit package poses always require an EmoPlayableGraphConfig asset;
-    // official CharacterTalkEmotion may omit graph_asset when binding a native
-    // actor's already-prepared MonoEmoPlayableGraph (use_prepared_graph=true).
-    if (input.graph_asset.empty() && input.official_talk_asset.empty())
+    const bool synthetic_clips = input.external_graph && !input.external_graph->clip_bundles.empty();
+    // Explicit package poses require either clip_bundles (Schema 3 pure-clip mode)
+    // or an EmoPlayableGraphConfig asset; official CharacterTalkEmotion may omit
+    // graph_asset when binding a native actor's already-prepared MonoEmoPlayableGraph.
+    if (!synthetic_clips && input.graph_asset.empty() && input.official_talk_asset.empty())
         throw std::invalid_argument("expression graph asset required");
     if (input.external_graph) {
-        if (input.graph_asset.empty())
-            throw std::invalid_argument("external expression graph requires graph_asset");
         const auto &g = *input.external_graph;
+        if (!synthetic_clips && input.graph_asset.empty())
+            throw std::invalid_argument("external expression graph requires graph_asset");
+        if (synthetic_clips) {
+            for (const auto &src : g.clip_bundles)
+                if (src.bundle_file.empty() || src.bundle_file.find('\0') != src.bundle_file.npos)
+                    throw std::invalid_argument("external expression clip bundle path invalid");
+            if (g.defaults.brow.empty() || g.defaults.eye.empty() || g.defaults.mouth.empty() ||
+                g.defaults.eye_close.empty())
+                throw std::invalid_argument("external expression clip bundles require default clip names");
+        }
         if (g.bundle_file.find('\0') != g.bundle_file.npos ||
             g.animator_path.empty() || g.animator_path.find('\0') != g.animator_path.npos ||
             g.face_path.empty() || g.face_path.find('\0') != g.face_path.npos ||

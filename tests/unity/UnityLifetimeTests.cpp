@@ -65,6 +65,40 @@ void TestUnityLifetime() {
     Check(renderer.get_mesh.code && !renderer.set_mesh.code && renderer.get_materials.code &&
           renderer.set_materials.code && renderer.get_bones.code && renderer.set_bones.code &&
           renderer.binding_errors.size() == 1);
+    Check(!RendererAccess(renderer).CanControlBlendShapes());
+    {
+        float weight_value = 0.0f;
+        static float* g_weight = nullptr;
+        g_weight = &weight_value;
+        auto get_w = +[](void* obj, int index, void* info) -> float {
+            Check(obj == &first && index == 3 && info == &metadata);
+            return *g_weight;
+        };
+        auto set_w = +[](void* obj, int index, float w, void* info) {
+            Check(obj == &first && index == 3 && info == &metadata);
+            *g_weight = w;
+        };
+        MetadataResolver with_bs(
+            {{"UnityEngine",
+              "SkinnedMeshRenderer",
+              {{"get_sharedMesh", "UnityEngine.Mesh", {}, false, M(Alive)},
+               {"set_sharedMesh", "System.Void", {"UnityEngine.Mesh"}, false, M(Destroy)},
+               {"get_bones", "UnityEngine.Transform[]", {}, false, M(Alive)},
+               {"set_bones", "System.Void", {"UnityEngine.Transform[]"}, false, M(Destroy)},
+               {"GetBlendShapeWeight", "System.Single", {"System.Int32"}, false, M(get_w)},
+               {"SetBlendShapeWeight", "System.Void", {"System.Int32", "System.Single"}, false, M(set_w)}}},
+             {"UnityEngine",
+              "Renderer",
+              {{"get_sharedMaterials", "UnityEngine.Material[]", {}, false, M(Alive)},
+               {"set_sharedMaterials", "System.Void", {"UnityEngine.Material[]"}, false, M(Destroy)}}}});
+        const auto bs_methods = ResolveRendererMethods(with_bs);
+        Check(bs_methods.binding_errors.empty());
+        const RendererAccess bs_access(bs_methods);
+        Check(bs_access.CanControlBlendShapes());
+        Check(bs_access.SetBlendShapeWeight(&first, 3, 62.5f).returned);
+        const auto read_w = bs_access.BlendShapeWeight(&first, 3);
+        Check(read_w.read.returned && read_w.value == 62.5f);
+    }
     MetadataResolver resolver({{"UnityEngine",
                                 "Object",
                                 {{"IsNativeObjectAlive", "System.Boolean", {"UnityEngine.Object"}, true, M(Alive)},

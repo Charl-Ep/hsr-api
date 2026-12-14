@@ -11,8 +11,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace hksr::api::detail {
@@ -35,7 +37,17 @@ struct ExplorationNavNativeTable {
     Method set_fastrun_speed_ratio;
     Method turn_in_place;
     Method get_motion_flag;
+    Method is_in_standby_anim_zone;
     Method tf_get_yaw;
+    Method find_objects_of_type_all;
+    Method string_get_length;
+    Method string_get_chars;
+
+    // Shared cache of baked per-body movement speeds & stop distances from RootMotionBakedConfig
+    mutable std::mutex profile_mutex;
+    mutable bool baked_profiles_loaded = false;
+    mutable std::unordered_map<std::int32_t, ExplorationMovementProfile> avatar_profiles;
+    mutable std::unordered_map<std::int32_t, ExplorationMovementProfile> npc_profiles;
 
     // Navigation component (FOOIINCDBFA in CN 4.7.0)
     std::string nav_ns, nav_name;
@@ -145,7 +157,22 @@ std::shared_ptr<ExplorationNavNativeTable> ResolveTable(RuntimeMetadata& m) {
     } catch (...) {
     }
     try {
+        t->is_in_standby_anim_zone = m.Resolve("RPG.GameCore", "AdventureCharacterController", "IsInStandByAnimZone",
+                                               "System.Boolean", {});
+    } catch (...) {
+    }
+    try {
         t->tf_get_yaw = m.Resolve("RPG.GameCore", "TransformComponent", "get_YawAngle", "System.Single", {});
+    } catch (...) {
+    }
+    try {
+        t->find_objects_of_type_all = m.Resolve("UnityEngine", "Resources", "FindObjectsOfTypeAll",
+                                                "UnityEngine.Object[]", {"System.Type"}, MethodKind::Static);
+    } catch (...) {
+    }
+    try {
+        t->string_get_length = m.Resolve("System", "String", "get_Length", "System.Int32", {});
+        t->string_get_chars = m.Resolve("System", "String", "get_Chars", "System.Char", {"System.Int32"});
     } catch (...) {
     }
 
@@ -233,7 +260,7 @@ std::shared_ptr<ExplorationNavNativeTable> ResolveTable(RuntimeMetadata& m) {
 class NativeExplorationNavigationOperations final : public ExplorationNavigationOperations {
   public:
     explicit NativeExplorationNavigationOperations(std::shared_ptr<ExplorationNavNativeTable> table)
-        : t_(std::move(table)), roots_(t_->refs),
+        : t_(std::move(table)), roots_(t_->refs), arrays_(t_->arrays),
           nav_factory_(t_->generic_factory, t_->refs, t_->metadata, ManagedArrays(t_->arrays)) {}
 
     bool IsEntityValid(EntityToken token, GameWorld* world) const override {
@@ -534,6 +561,74 @@ class NativeExplorationNavigationOperations final : public ExplorationNavigation
         return out;
     }
 
+    ExplorationMovementProfile ReadMovementProfile(GameEntity* entity) const override {
+        ExplorationMovementProfile out;
+        if (!entity)
+            return out;
+        const bool baked_ready = EnsureBakedProfilesLoaded();
+
+        auto* acc_type = CachedType(acc_type_, "RPG.GameCore", "AdventureCharacterController");
+        if (!acc_type)
+            return out;
+        const auto acc = t_->entities.Component(entity, acc_type);
+        if (!acc.call.returned || !acc.object)
+            return out;
+
+        void* json_config = nullptr;
+        if (!native::CopyMemoryChecked(&json_config,
+                                       static_cast<const char*>(acc.object) + t_->acc_json_config_offset,
+                                       sizeof(void*)) ||
+            !json_config)
+            return out;
+
+        const auto cfg_fields = t_->metadata.ReadObjectFields(json_config);
+        std::int32_t char_body = 99;
+        std::int32_t npc_body = 99;
+        float root_motion_scale = 1.f;
+        float cfg_walk_speed = -1.f;
+        float cfg_run_speed = -1.f;
+        float cfg_fastrun_speed = -1.f;
+        ReadFieldValue(json_config, cfg_fields, "CharacterBodySize", char_body);
+        ReadFieldValue(json_config, cfg_fields, "NpcBodySize", npc_body);
+        ReadFieldValue(json_config, cfg_fields, "RootMotionScale", root_motion_scale);
+        ReadFieldValue(json_config, cfg_fields, "ReferenceWalkSpeed", cfg_walk_speed);
+        ReadFieldValue(json_config, cfg_fields, "ReferenceRunSpeed", cfg_run_speed);
+        ReadFieldValue(json_config, cfg_fields, "ReferenceFastRunSpeed", cfg_fastrun_speed);
+
+        {
+            std::lock_guard<std::mutex> lock(t_->profile_mutex);
+            if (char_body != 99) {
+                if (const auto it = t_->avatar_profiles.find(char_body); it != t_->avatar_profiles.end())
+                    out = it->second;
+            }
+            if (!out.valid && npc_body != 99) {
+                if (const auto it = t_->npc_profiles.find(npc_body); it != t_->npc_profiles.end())
+                    out = it->second;
+            }
+        }
+
+        if (std::isfinite(cfg_walk_speed) && cfg_walk_speed > 0.1f)
+            out.walk_speed = cfg_walk_speed;
+        if (std::isfinite(cfg_run_speed) && cfg_run_speed > 0.1f)
+            out.run_speed = cfg_run_speed;
+        if (std::isfinite(cfg_fastrun_speed) && cfg_fastrun_speed > 0.1f)
+            out.sprint_speed = cfg_fastrun_speed;
+        if (std::isfinite(root_motion_scale) && root_motion_scale > 0.1f && root_motion_scale < 5.0f &&
+            std::abs(root_motion_scale - 1.f) > 1e-3f) {
+            out.walk_speed *= root_motion_scale;
+            out.run_speed *= root_motion_scale;
+            out.sprint_speed *= root_motion_scale;
+            out.walk_stop_distance *= root_motion_scale;
+            out.run_stop_distance *= root_motion_scale;
+            out.sprint_stop_distance *= root_motion_scale;
+        }
+        // Mark resolved once the baked table is available and _JsonConfig was read,
+        // even for special actors with CharacterBodySize/NpcBodySize == 99 (fallback defaults).
+        if (baked_ready)
+            out.valid = true;
+        return out;
+    }
+
     ExplorationNavTelemetry ReadTelemetry(GameEntity* entity) const override {
         ExplorationNavTelemetry out;
         const auto pose = ReadEntityPose(entity);
@@ -557,6 +652,11 @@ class NativeExplorationNavigationOperations final : public ExplorationNavigation
                         else
                             out.motion = ExplorationGait::None;
                     }
+                }
+                if (t_->is_in_standby_anim_zone.code) {
+                    bool in_standby = true;
+                    if (native::Call(t_->is_in_standby_anim_zone, &in_standby, acc.object).returned)
+                        out.in_standby_anim_zone = in_standby;
                 }
             }
         }
@@ -599,11 +699,254 @@ class NativeExplorationNavigationOperations final : public ExplorationNavigation
             if (id && !roots_.Release(id).complete)
                 ok = false;
         retained_.clear();
-        acc_type_ = nav_type_ = tf_type_ = ai_type_ = entity_type_ = nullptr;
+        acc_type_ = nav_type_ = tf_type_ = ai_type_ = entity_type_ = baked_config_type_ = nullptr;
         return ok;
     }
 
   private:
+    struct ScopedRoot {
+        ManagedRoots& roots;
+        ManagedRootId id = 0;
+        void* object = nullptr;
+        ScopedRoot(ManagedRoots& r, void* obj) : roots(r) {
+            if (!obj)
+                return;
+            const auto kept = roots.Keep(obj);
+            if (roots.Status(kept).ready) {
+                id = kept;
+                object = obj;
+            }
+        }
+        ~ScopedRoot() {
+            if (id && roots.Release(id).complete)
+                roots.Forget(id);
+        }
+        ScopedRoot(const ScopedRoot&) = delete;
+        ScopedRoot& operator=(const ScopedRoot&) = delete;
+    };
+
+    static std::optional<std::size_t> FindFieldOffset(const std::vector<DeclaredField>& fields, const char* name) {
+        for (const auto& f : fields) {
+            if (f.name == name && f.flags_observed && !(f.flags & kFieldStaticFlag))
+                return f.offset;
+        }
+        return std::nullopt;
+    }
+
+    template <class T>
+    static bool ReadAtOffset(void* obj, std::optional<std::size_t> offset, T& out) {
+        if (!obj || !offset)
+            return false;
+        return native::CopyMemoryChecked(&out, static_cast<const char*>(obj) + *offset, sizeof(T));
+    }
+
+    template <class T>
+    static bool ReadFieldValue(void* obj, const std::vector<DeclaredField>& fields, const char* name, T& out) {
+        return ReadAtOffset(obj, FindFieldOffset(fields, name), out);
+    }
+
+    std::string ReadAsciiString(void* str_obj) const {
+        if (!str_obj || !t_->string_get_length.code || !t_->string_get_chars.code)
+            return {};
+        std::int32_t len = 0;
+        if (!native::Call(t_->string_get_length, &len, str_obj).returned || len <= 0 || len > 128)
+            return {};
+        std::string out;
+        out.reserve(static_cast<std::size_t>(len));
+        for (std::int32_t i = 0; i < len; ++i) {
+            std::uint16_t ch = 0;
+            if (!native::Call(t_->string_get_chars, &ch, str_obj, i).returned)
+                return {};
+            out.push_back(static_cast<char>(ch & 0x7Fu));
+        }
+        return out;
+    }
+
+    void ParseBakedArray(void* data_array,
+                         std::unordered_map<std::int32_t, ExplorationMovementProfile>& dest) const {
+        if (!data_array)
+            return;
+        const auto len = arrays_.Length(data_array);
+        if (!len.read.returned || len.value <= 0)
+            return;
+
+        // Cache homogeneous stop-entry and curve-sample field offsets on first observation.
+        bool stop_offsets_ready = false;
+        std::optional<std::size_t> off_start, off_finish, off_flag, off_curves;
+        bool curve_offsets_ready = false;
+        std::optional<std::size_t> off_distance;
+
+        for (std::int32_t i = 0; i < len.value; ++i) {
+            const auto elem = arrays_.Get(data_array, i);
+            if (!elem.call.returned || !elem.object)
+                continue;
+            ScopedRoot entry_root(roots_, elem.object);
+            if (!entry_root.object)
+                continue;
+
+            const auto fields = t_->metadata.ReadObjectFields(entry_root.object);
+            std::int32_t body = -1;
+            if (!ReadFieldValue(entry_root.object, fields, "body", body))
+                continue;
+
+            ExplorationMovementProfile profile;
+            float walk_spd = -1.f, run_spd = -1.f, fastrun_spd = -1.f;
+            if (ReadFieldValue(entry_root.object, fields, "ReferenceWalkSpeed", walk_spd) &&
+                std::isfinite(walk_spd) && walk_spd > 0.1f)
+                profile.walk_speed = walk_spd;
+            if (ReadFieldValue(entry_root.object, fields, "ReferenceRunSpeed", run_spd) &&
+                std::isfinite(run_spd) && run_spd > 0.1f)
+                profile.run_speed = run_spd;
+            if (ReadFieldValue(entry_root.object, fields, "ReferenceFastRunSpeed", fastrun_spd) &&
+                std::isfinite(fastrun_spd) && fastrun_spd > 0.1f)
+                profile.sprint_speed = fastrun_spd;
+
+            void* stops_arr = nullptr;
+            if (ReadFieldValue(entry_root.object, fields, "MovementStoppedArray", stops_arr) && stops_arr) {
+                ScopedRoot stops_root(roots_, stops_arr);
+                const auto stops_len = stops_root.object ? arrays_.Length(stops_root.object) : Observed<std::int32_t>{};
+                double sum[4] = {};
+                int count[4] = {};
+                double fb_sum[4] = {};
+                int fb_count[4] = {};
+                if (stops_len.read.returned && stops_len.value > 0) {
+                    for (std::int32_t j = 0; j < stops_len.value; ++j) {
+                        const auto stop_res = arrays_.Get(stops_root.object, j);
+                        if (!stop_res.call.returned || !stop_res.object)
+                            continue;
+                        ScopedRoot stop_root(roots_, stop_res.object);
+                        if (!stop_root.object)
+                            continue;
+                        if (!stop_offsets_ready) {
+                            const auto sfields = t_->metadata.ReadObjectFields(stop_root.object);
+                            off_start = FindFieldOffset(sfields, "startStateName");
+                            off_finish = FindFieldOffset(sfields, "finishStateName");
+                            off_flag = FindFieldOffset(sfields, "motionFlag");
+                            off_curves = FindFieldOffset(sfields, "rootMotionCurves");
+                            stop_offsets_ready = true;
+                        }
+                        void* start_str = nullptr;
+                        void* finish_str = nullptr;
+                        std::int32_t motion_flag = 0;
+                        void* curves_arr = nullptr;
+                        ReadAtOffset(stop_root.object, off_start, start_str);
+                        ReadAtOffset(stop_root.object, off_finish, finish_str);
+                        ReadAtOffset(stop_root.object, off_flag, motion_flag);
+                        ReadAtOffset(stop_root.object, off_curves, curves_arr);
+                        if (motion_flag < 1 || motion_flag > 3 || !curves_arr)
+                            continue;
+                        if (ReadAsciiString(finish_str) != "StandBy")
+                            continue;
+                        const std::string start = ReadAsciiString(start_str);
+                        const bool is_run = (start == "Run");
+                        const bool is_fb = !is_run && (start == "WalktoStop_L" || start == "WalktoStop_R" ||
+                                                       start == "RunStop_L" || start == "RunStop_R");
+                        if (!is_run && !is_fb)
+                            continue;
+
+                        ScopedRoot curves_root(roots_, curves_arr);
+                        const auto curves_len =
+                            curves_root.object ? arrays_.Length(curves_root.object) : Observed<std::int32_t>{};
+                        if (!curves_len.read.returned || curves_len.value <= 0)
+                            continue;
+                        const std::int32_t sample_limit = is_run ? curves_len.value : 1;
+                        for (std::int32_t k = 0; k < sample_limit; ++k) {
+                            const auto c_res = arrays_.Get(curves_root.object, k);
+                            if (!c_res.call.returned || !c_res.object)
+                                continue;
+                            ScopedRoot c_root(roots_, c_res.object);
+                            if (!c_root.object)
+                                continue;
+                            if (!curve_offsets_ready) {
+                                const auto cfields = t_->metadata.ReadObjectFields(c_root.object);
+                                off_distance = FindFieldOffset(cfields, "distance");
+                                curve_offsets_ready = true;
+                            }
+                            float dist = -1.f;
+                            if (ReadAtOffset(c_root.object, off_distance, dist) && std::isfinite(dist) &&
+                                dist > 0.05f && dist < 20.0f) {
+                                if (is_run) {
+                                    sum[motion_flag] += dist;
+                                    ++count[motion_flag];
+                                } else {
+                                    fb_sum[motion_flag] += dist;
+                                    ++fb_count[motion_flag];
+                                }
+                            }
+                        }
+                    }
+                }
+                if (count[1] > 0)
+                    profile.walk_stop_distance = static_cast<float>(sum[1] / count[1]);
+                else if (fb_count[1] > 0)
+                    profile.walk_stop_distance = static_cast<float>(fb_sum[1] / fb_count[1]);
+                if (count[2] > 0)
+                    profile.run_stop_distance = static_cast<float>(sum[2] / count[2]);
+                else if (fb_count[2] > 0)
+                    profile.run_stop_distance = static_cast<float>(fb_sum[2] / fb_count[2]);
+                if (count[3] > 0)
+                    profile.sprint_stop_distance = static_cast<float>(sum[3] / count[3]);
+                profile.valid = (count[1] > 0 || count[2] > 0 || count[3] > 0 || fb_count[1] > 0 || fb_count[2] > 0);
+            }
+
+            if (profile.valid)
+                dest[body] = profile;
+        }
+    }
+
+    bool EnsureBakedProfilesLoaded() const {
+        {
+            std::lock_guard<std::mutex> lock(t_->profile_mutex);
+            if (t_->baked_profiles_loaded)
+                return true;
+        }
+        if (!t_->find_objects_of_type_all.code || !t_->string_get_length.code || !t_->string_get_chars.code)
+            return false;
+        auto* cfg_type = CachedType(baked_config_type_, "RPG.Client", "RootMotionBakedConfig");
+        if (!cfg_type)
+            return false;
+
+        void* cfg_array = nullptr;
+        if (!native::Call(t_->find_objects_of_type_all, &cfg_array, cfg_type).returned || !cfg_array)
+            return false;
+        ScopedRoot arr_root(roots_, cfg_array);
+        if (!arr_root.object)
+            return false;
+        const auto len = arrays_.Length(arr_root.object);
+        if (!len.read.returned || len.value <= 0)
+            return false;
+
+        std::unordered_map<std::int32_t, ExplorationMovementProfile> avatars;
+        std::unordered_map<std::int32_t, ExplorationMovementProfile> npcs;
+        for (std::int32_t i = 0; i < len.value; ++i) {
+            const auto item = arrays_.Get(arr_root.object, i);
+            if (!item.call.returned || !item.object)
+                continue;
+            ScopedRoot cfg_root(roots_, item.object);
+            if (!cfg_root.object)
+                continue;
+            const auto fields = t_->metadata.ReadObjectFields(cfg_root.object);
+            void* avatar_arr = nullptr;
+            void* npc_arr = nullptr;
+            if (ReadFieldValue(cfg_root.object, fields, "AvatarDataArray", avatar_arr) && avatar_arr) {
+                ScopedRoot a_root(roots_, avatar_arr);
+                ParseBakedArray(a_root.object, avatars);
+            }
+            if (ReadFieldValue(cfg_root.object, fields, "NPCDataArray", npc_arr) && npc_arr) {
+                ScopedRoot n_root(roots_, npc_arr);
+                ParseBakedArray(n_root.object, npcs);
+            }
+        }
+        if (!avatars.empty() || !npcs.empty()) {
+            std::lock_guard<std::mutex> lock(t_->profile_mutex);
+            t_->avatar_profiles = std::move(avatars);
+            t_->npc_profiles = std::move(npcs);
+            t_->baked_profiles_loaded = true;
+            return true;
+        }
+        return false;
+    }
+
     void* CachedType(void*& slot, const char* ns, const char* name) const {
         if (slot)
             return slot;
@@ -621,12 +964,14 @@ class NativeExplorationNavigationOperations final : public ExplorationNavigation
     std::shared_ptr<ExplorationNavNativeTable> t_;
     mutable ManagedRoots roots_;
     mutable std::vector<ManagedRootId> retained_;
+    ManagedArrays arrays_;
     GenericFactory nav_factory_;
     mutable void* acc_type_ = nullptr;
     mutable void* nav_type_ = nullptr;
     mutable void* tf_type_ = nullptr;
     mutable void* ai_type_ = nullptr;
     mutable void* entity_type_ = nullptr;
+    mutable void* baked_config_type_ = nullptr;
 };
 } // namespace
 

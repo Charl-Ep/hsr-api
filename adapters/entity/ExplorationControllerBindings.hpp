@@ -26,7 +26,6 @@ const char* ExplorationArchetypeFamily(ExplorationArchetype archetype);
 const char* DefaultExplorationTemplateAssetAddress();
 const std::vector<CommonLocomotionSlot>& CommonLocomotionSlots();
 std::string FormatCommonLocomotionClipPath(ExplorationArchetype archetype, std::string_view suffix);
-const char* LegacyFallbackControllerPath(ExplorationArchetype archetype);
 
 class ExplorationControllerLease {
   public:

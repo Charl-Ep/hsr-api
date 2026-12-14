@@ -38,6 +38,9 @@ CharacterDisplayName CatalogSchema::ReadCharacterDisplayName(CharacterNameKind k
     case CharacterNameKind::Skin:
         read(output.name, [&] { return display.SkinName(id); });
         break;
+    case CharacterNameKind::Monster:
+        read(output.name, [&] { return display.MonsterName(id); });
+        break;
     default:
         output.name.error = "unknown character display identity kind";
         break;
@@ -162,6 +165,93 @@ CharacterCatalog CatalogSchema::ReadCharacters() {
         player.path_name = found->second.path;
         player.default_skin_name = found->second.skin;
     }
+    auto ensure_loaded = [&](const char* table) {
+        try {
+            bool loaded = true;
+            const auto check = Static(table, "IsDataLoaded", "System.Boolean");
+            if (native::Call(check, &loaded).returned && !loaded)
+                (void)native::CallVoid(Static(table, "LoadData", "System.Void"));
+        } catch (const std::exception&) {
+        }
+    };
+    std::map<std::uint32_t, std::string> monster_camps;
+    {
+        struct CampRow {
+            std::uint32_t id = 0;
+            std::string name;
+        };
+        CatalogBatch<CampRow> camps;
+        ensure_loaded("CharacterCampConfigExcelTable");
+        this->Table(camps, "CharacterCampConfigExcelTable", "RPG.GameCore.CharacterCampConfigRow",
+                    [&](void* row, const auto& fields) {
+                        CampRow out;
+                        if (std::any_of(fields.begin(), fields.end(), [](const auto& field) {
+                                return field.name == "ID" && field.type == "System.UInt32";
+                            }))
+                            out.id = Read<std::uint32_t>(row, Field(fields, "ID", "System.UInt32"));
+                        else
+                            out.id = static_cast<std::uint32_t>(
+                                Read<std::int32_t>(row, Field(fields, "ID", "System.Int32")));
+                        if (std::any_of(fields.begin(), fields.end(), [](const auto& field) {
+                                return field.name == "Name" && field.type == "RPG.Client.TextID";
+                            })) {
+                            try {
+                                out.name = display.Localize(row, fields, "Name");
+                            } catch (const std::exception&) {
+                            }
+                        }
+                        return out;
+                    });
+        for (auto& camp : camps.rows)
+            if (camp.id != 0 && !camp.name.empty())
+                monster_camps.emplace(camp.id, std::move(camp.name));
+    }
+    ensure_loaded("MonsterTemplateExcelTable");
+    this->Table(output.monsters, "MonsterTemplateExcelTable", "RPG.GameCore.MonsterTemplateRow",
+                [&](void* row, const auto& fields) {
+                    MonsterCatalogRow out;
+                    out.id = Read<std::uint32_t>(row, Field(fields, "MonsterTemplateID", "System.UInt32"));
+                    out.group_id = Read<std::uint32_t>(row, Field(fields, "TemplateGroupID", "System.UInt32"));
+                    out.camp_id = Read<std::uint32_t>(row, Field(fields, "MonsterCampID", "System.UInt32"));
+                    out.atlas_sort = Read<std::int32_t>(row, Field(fields, "AtlasSortID", "System.Int32"));
+                    const auto rank_raw = Read<std::int32_t>(row, Field(fields, "Rank", "RPG.GameCore.MonsterRank"));
+                    out.rank = (rank_raw >= 1 && rank_raw <= 5) ? static_cast<MonsterRank>(rank_raw)
+                                                                : MonsterRank::Unknown;
+                    out.character_config = this->String(row, fields, "JsonConfig");
+                    out.prefab = this->String(row, fields, "PrefabPath");
+                    out.manikin_prefab = this->String(row, fields, "ManikinPrefabPath");
+                    out.manikin_config = this->String(row, fields, "ManikinConfigPath");
+                    if (const auto camp_it = monster_camps.find(out.camp_id); camp_it != monster_camps.end())
+                        out.camp_name = camp_it->second;
+                    if (std::any_of(fields.begin(), fields.end(), [](const auto& field) {
+                            return field.name == "MonsterName" && field.type == "RPG.Client.TextID";
+                        })) {
+                        try {
+                            out.name = display.Localize(row, fields, "MonsterName");
+                        } catch (const std::exception& error) {
+                            output.monsters.issues.push_back({-1, "monster display name", error.what()});
+                        }
+                    }
+                    try {
+                        auto* npc_list = Read<void*>(row, Field(fields, "NPCMonsterList", "System.UInt32[]"));
+                        if (npc_list) {
+                            Scope list_scope(*this);
+                            list_scope.Keep({{true, 0}, npc_list});
+                            const auto len = this->arrays.Length(npc_list);
+                            if (len.read.returned && len.value > 0) {
+                                out.npc_monsters.reserve(static_cast<std::size_t>(len.value));
+                                for (int i = 0; i < len.value; ++i) {
+                                    Scope item_scope(*this);
+                                    auto* item = item_scope.Keep(this->arrays.Get(npc_list, i));
+                                    out.npc_monsters.push_back(Read<std::uint32_t>(
+                                        item, Field(this->metadata.ReadObjectFields(item), "m_value", "System.UInt32")));
+                                }
+                            }
+                        }
+                    } catch (const std::exception&) {
+                    }
+                    return out;
+                });
     return output;
 }
 TextInput CatalogSchema::ReadAdventureIdentity(const std::string& path) {

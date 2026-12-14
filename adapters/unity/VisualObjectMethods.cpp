@@ -12,6 +12,7 @@ const char* VisualObjectTypeName(VisualObjectType type) {
     case VisualObjectType::Texture2D: return "Texture2D";
     case VisualObjectType::Mesh: return "Mesh";
     case VisualObjectType::SkinnedMeshRenderer: return "SkinnedMeshRenderer";
+    case VisualObjectType::Shader: return "Shader";
     }
     return nullptr;
 }
