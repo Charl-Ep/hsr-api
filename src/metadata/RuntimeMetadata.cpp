@@ -202,6 +202,21 @@ void *RuntimeMetadata::CheckedClass(RuntimeType type) const {
 RuntimeType RuntimeMetadata::FindType(const char *space, const char *name) {
     return {storage_->Find(space, name).type, this};
 }
+std::vector<RuntimeType> RuntimeMetadata::FindTypesInSameImage(RuntimeType anchor, const char *name) {
+    std::vector<RuntimeType> out;
+    if (!anchor || !name || !name[0])
+        return out;
+    const auto &desc = storage_->Describe(CheckedClass(anchor));
+    if (!desc.image)
+        return out;
+    const auto matches = storage_->reader.FindTypesInImage(desc.image, name);
+    out.reserve(matches.size());
+    for (const auto &match : matches) {
+        storage_->descriptions.Seed(match.type, match);
+        out.push_back(RuntimeType{match.type, this});
+    }
+    return out;
+}
 RuntimeType RuntimeMetadata::ParameterType(Method method, unsigned index) {
     return {storage_->reader.ParameterType(method, index).type, this};
 }

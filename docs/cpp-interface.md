@@ -5,7 +5,7 @@ HksrApi uses a Windows x64 C++ DLL interface. Consumers use C++17+, compatible M
 ## Package contract
 
 ```cmake
-find_package(HksrApi 4.8.0 CONFIG REQUIRED COMPONENTS abi6)
+find_package(HksrApi 4.8.1 CONFIG REQUIRED COMPONENTS abi6)
 target_link_libraries(MyMod PRIVATE Hksr::Api)
 ```
 
@@ -28,7 +28,7 @@ Resource owners and sessions require explicit cleanup on the official thread. Ke
 
 ## Versioning
 
-SDK versions use `game-major.game-minor.sdk-revision`. The current SDK is 4.8.0 for game 4.8.0.
+SDK versions use `game-major.game-minor.sdk-revision`. The current SDK is 4.8.1 for game 4.8.0.
 
 The SDK uses namespace `hksr::api`. Interface generation 6 is identified by the CMake component `abi6`. Revisions within a generation preserve public value layouts, signatures and ownership; moving across generations requires rebuilding consumers.
 

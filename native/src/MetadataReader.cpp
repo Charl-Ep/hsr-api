@@ -261,6 +261,35 @@ NativeType NativeMetadataReader::FindType(MetadataTypeLookup lookup, const char*
         throw std::runtime_error(std::string("named type not found: ") + space + "." + name);
     return *selected;
 }
+std::vector<NativeType> NativeMetadataReader::FindTypesInImage(void* image, const char* name) const {
+    DiagnosticScope trace("metadata.image.lookup", name ? std::string(name) : std::string());
+    std::vector<NativeType> matches;
+    if (!image || !name || !name[0])
+        return matches;
+    const auto& api = connection_.functions;
+    if (!api.image_class_count || !api.image_get_class || !api.class_get_name || !api.class_get_namespace)
+        return matches;
+    const auto count = Read<std::size_t>(api.image_class_count, "image_class_count failed", image);
+    std::unordered_set<void*> seen;
+    for (std::size_t i = 0; i < count; ++i) {
+        try {
+            void* type = Read<void*>(api.image_get_class, "image_get_class failed", image, i);
+            if (!type || !seen.insert(type).second)
+                continue;
+            const auto* raw_name = Read<const char*>(api.class_get_name, "class_get_name failed", type);
+            if (!raw_name)
+                continue;
+            const auto type_name = CopyNativeString(raw_name);
+            if (type_name != name)
+                continue;
+            const auto* raw_space = Read<const char*>(api.class_get_namespace, "class_get_namespace failed", type);
+            matches.push_back({CopyNativeString(raw_space), type_name, type, image});
+        } catch (const std::exception&) {
+        }
+    }
+    trace.Detail(std::string(name) + " declared=" + std::to_string(count) + " matches=" + std::to_string(matches.size()));
+    return matches;
+}
 std::vector<NativeType> NativeMetadataReader::ReadTypes() const {
     auto result = ObserveTypes();
     if (!result.errors.empty())

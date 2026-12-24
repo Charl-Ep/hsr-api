@@ -17,6 +17,9 @@ enum class AntiAliasingMode : unsigned int {
 // - CRPGraphicsSettingsData: RenderScale, DLSS Quality, TAA/FXAA, CapsuleAO (owner-tracked across pipeline swaps)
 // - Shader stereo Hi-Z globals (_CloseHizTest / _CloseHizCull, baseline-captured)
 // - DitherModuleConfig close-camera character dither suppression (GC-rooted per asset)
+// - UnityEngine.UI RuntimeAtlas dynamic UI sprite atlas suppression (process-wide ref-counted hook;
+//   preserves font and compile-time packed atlases; may be called from Prepare() or Unity's main thread
+//   without BindRoots())
 // Construct during Prepare(); call BindRoots() and override/restore methods on Unity's main thread.
 // Destructor performs no game calls.
 class HKSR_API GraphicsOverrides {
@@ -35,10 +38,12 @@ class HKSR_API GraphicsOverrides {
     bool HasCapsuleAo() const noexcept;
     bool HasStereoHiz() const noexcept;
     bool HasDither() const noexcept;
+    bool HasRuntimeUiAtlas() const noexcept;
 
     bool IsRenderScaleOverridden() const noexcept;
     bool IsDitherSuppressed() const noexcept;
     bool IsStereoHizDisabled() const noexcept;
+    bool IsRuntimeUiAtlasDisabled() const noexcept;
     AntiAliasingMode ActiveAntiAliasing() const noexcept;
 
     bool SetRenderScale(bool enable, float scale = 1.0f) noexcept;
@@ -47,6 +52,7 @@ class HKSR_API GraphicsOverrides {
     bool SetCapsuleAoDisabled(bool disable) noexcept;
     bool SetStereoHizDisabled(bool disable) noexcept;
     bool SetCloseCameraDitherSuppressed(bool suppress) noexcept;
+    bool SetRuntimeUiAtlasDisabled(bool disable) noexcept;
 
     void RestoreAll() noexcept;
 

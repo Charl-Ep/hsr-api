@@ -3,10 +3,14 @@
 #include <hksr/metadata/RuntimeMetadata.hpp>
 #include <hksr/native/Invocation.hpp>
 #include <hksr/native/MetadataReader.hpp>
+#include "platform/NativeHooks.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
+#include <string_view>
 #include <vector>
 
 namespace hksr::api {
@@ -67,6 +71,171 @@ bool SafeWriteField(void* obj, std::size_t off, const T& val) noexcept {
     if (!obj || off == 0)
         return false;
     return native::CopyMemoryChecked(reinterpret_cast<unsigned char*>(obj) + off, &val, sizeof(T));
+}
+
+bool EndsWith(std::string_view value, std::string_view suffix) noexcept {
+    return value.size() >= suffix.size() && value.substr(value.size() - suffix.size()) == suffix;
+}
+
+struct RuntimeUiAtlasController {
+    std::mutex mutex;
+    std::atomic<int> disable_count{0};
+    detail::NativeHooks hooks;
+    bool resolved = false;
+    void* insert_target = nullptr;
+    void* try_get_target = nullptr;
+    std::atomic<void*> insert_orig{nullptr};
+    std::atomic<void*> try_get_orig{nullptr};
+};
+
+RuntimeUiAtlasController& RuntimeUiAtlasCtl() {
+    static auto* ctl = new RuntimeUiAtlasController();
+    return *ctl;
+}
+
+// InsertionStatus is a bitmask enum: None=0, Success=1, NotPackable=2, DiffFormat=4, TooBig=8, NoAvailable=0x10.
+// RuntimeAtlasManager::InsertImpl only tries to allocate extra RuntimeAtlas instances when (status & 0x14) != 0.
+// Returning TooBig (0x08) declines runtime atlasing cleanly without allocating extra atlases.
+constexpr std::int32_t kRuntimeAtlasInsertionStatusTooBig = 0x08;
+
+std::int32_t DetourRuntimeAtlasInsert(void* self, void* texture, std::int32_t format) {
+    auto& ctl = RuntimeUiAtlasCtl();
+    if (ctl.disable_count.load(std::memory_order_acquire) > 0)
+        return kRuntimeAtlasInsertionStatusTooBig;
+    using Fn = std::int32_t (*)(void*, void*, std::int32_t);
+    auto* orig = reinterpret_cast<Fn>(ctl.insert_orig.load(std::memory_order_acquire));
+    return orig ? orig(self, texture, format) : kRuntimeAtlasInsertionStatusTooBig;
+}
+
+std::uint8_t DetourRuntimeAtlasTryGetScaleOffset(void* self, void* sprite_element, void* out_scale, void* out_offset) {
+    auto& ctl = RuntimeUiAtlasCtl();
+    if (ctl.disable_count.load(std::memory_order_acquire) > 0)
+        return 0u;
+    using Fn = std::uint8_t (*)(void*, void*, void*, void*);
+    auto* orig = reinterpret_cast<Fn>(ctl.try_get_orig.load(std::memory_order_acquire));
+    return orig ? orig(self, sprite_element, out_scale, out_offset) : 0u;
+}
+
+bool MatchRuntimeAtlasMethods(RuntimeMetadata& md, RuntimeType type, void*& out_insert, void*& out_try_get) noexcept {
+    if (!type)
+        return false;
+    try {
+        const auto observed = md.ObserveMethods(type);
+        void* found_insert = nullptr;
+        void* found_try_get = nullptr;
+        for (const auto& obs : observed.methods) {
+            const auto& decl = obs.declaration;
+            if (decl.is_static || !decl.entry.code)
+                continue;
+            if (!found_insert && decl.name == "Insert" && decl.parameters.size() == 2 &&
+                decl.parameters[0] == "UnityEngine.Texture" &&
+                decl.parameters[1] == "UnityEngine.Experimental.Rendering.GraphicsFormat" &&
+                EndsWith(decl.result, "InsertionStatus")) {
+                found_insert = decl.entry.code;
+            } else if (!found_try_get && decl.name == "TryGetScaleOffset" && decl.result == "System.Boolean" &&
+                       decl.parameters.size() == 3 && decl.parameters[0] == "UnityEngine.UI.SpriteElement&" &&
+                       decl.parameters[1] == "UnityEngine.Vector2&" &&
+                       decl.parameters[2] == "UnityEngine.Vector2&") {
+                found_try_get = decl.entry.code;
+            }
+        }
+        if (found_insert) {
+            out_insert = found_insert;
+            out_try_get = found_try_get;
+            return true;
+        }
+    } catch (...) {
+    }
+    return false;
+}
+
+bool EnsureRuntimeUiAtlasResolved(RuntimeMetadata& md, const std::function<void(const std::string&)>& log) noexcept {
+    auto& ctl = RuntimeUiAtlasCtl();
+    std::lock_guard<std::mutex> lock(ctl.mutex);
+    if (ctl.resolved)
+        return ctl.insert_target != nullptr;
+
+    void* ins = nullptr;
+    void* tgs = nullptr;
+    bool found = false;
+    // Fast path (<1ms): locate top-level UnityEngine.UI.RuntimeAtlasManager, then scan only its own assembly image
+    // (~150 classes) for nested RuntimeAtlas instead of triggering a full-domain 88k-type inventory.
+    if (const auto mgr = TryFindType(md, "UnityEngine.UI", "RuntimeAtlasManager")) {
+        try {
+            const auto candidates = md.FindTypesInSameImage(mgr, "RuntimeAtlas");
+            for (const auto& candidate : candidates) {
+                if (MatchRuntimeAtlasMethods(md, candidate, ins, tgs)) {
+                    found = true;
+                    break;
+                }
+            }
+        } catch (...) {
+        }
+    }
+    if (!found)
+        found = MatchRuntimeAtlasMethods(md, TryFindType(md, "", "RuntimeAtlas"), ins, tgs);
+    if (!found)
+        found = MatchRuntimeAtlasMethods(md, TryFindType(md, "UnityEngine.UI", "RuntimeAtlas"), ins, tgs);
+    if (!found) {
+        try {
+            const auto names = md.TypeNames();
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (names[i].name != "RuntimeAtlas")
+                    continue;
+                if (MatchRuntimeAtlasMethods(md, md.TypeAt(i), ins, tgs)) {
+                    found = true;
+                    break;
+                }
+            }
+        } catch (...) {
+        }
+    }
+
+    ctl.insert_target = ins;
+    ctl.try_get_target = tgs;
+    ctl.resolved = true;
+    if (log) {
+        if (found) {
+            log("GraphicsOverrides: resolved RuntimeAtlas hooks (Insert=" +
+                std::to_string(reinterpret_cast<std::uintptr_t>(ins)) + ", TryGetScaleOffset=" +
+                std::to_string(reinterpret_cast<std::uintptr_t>(tgs)) + ")");
+        } else {
+            log("GraphicsOverrides: RuntimeAtlas::Insert not found in runtime metadata");
+        }
+    }
+    return found;
+}
+
+bool EnsureRuntimeUiAtlasHooksInstalled(const std::function<void(const std::string&)>& log) noexcept {
+    auto& ctl = RuntimeUiAtlasCtl();
+    std::lock_guard<std::mutex> lock(ctl.mutex);
+    if (ctl.hooks.Ready())
+        return true;
+    if (!ctl.insert_target)
+        return false;
+    try {
+        std::vector<detail::HookSpec> specs;
+        specs.push_back({"RuntimeAtlas::Insert", ctl.insert_target,
+                         reinterpret_cast<void*>(&DetourRuntimeAtlasInsert)});
+        if (ctl.try_get_target) {
+            specs.push_back({"RuntimeAtlas::TryGetScaleOffset", ctl.try_get_target,
+                             reinterpret_cast<void*>(&DetourRuntimeAtlasTryGetScaleOffset)});
+        }
+        ctl.hooks.Bind(specs);
+        ctl.insert_orig.store(ctl.hooks.Original(0), std::memory_order_release);
+        if (specs.size() > 1)
+            ctl.try_get_orig.store(ctl.hooks.Original(1), std::memory_order_release);
+        ctl.hooks.RequireReady();
+        return true;
+    } catch (const std::exception& e) {
+        if (log)
+            log(std::string("GraphicsOverrides: failed to install RuntimeAtlas hooks: ") + e.what());
+        return false;
+    } catch (...) {
+        if (log)
+            log("GraphicsOverrides: failed to install RuntimeAtlas hooks (unknown error)");
+        return false;
+    }
 }
 
 } // namespace
@@ -158,6 +327,9 @@ struct GraphicsOverrides::State {
     bool dither_suppressed = false;
     bool dither_logged = false;
     std::vector<SavedDitherEntry> saved_dither;
+
+    // Ref-counted process-wide RuntimeAtlas suppression
+    bool runtime_ui_atlas_disabled = false;
 
     bool IsAlive(void* obj) const noexcept {
         if (!obj || !obj_is_alive.code)
@@ -298,6 +470,10 @@ GraphicsOverrides::GraphicsOverrides(RuntimeMetadata& md, std::function<void(con
 }
 
 GraphicsOverrides::~GraphicsOverrides() {
+    if (state_ && state_->runtime_ui_atlas_disabled) {
+        RuntimeUiAtlasCtl().disable_count.fetch_sub(1, std::memory_order_acq_rel);
+        state_->runtime_ui_atlas_disabled = false;
+    }
     delete state_;
 }
 
@@ -311,9 +487,15 @@ bool GraphicsOverrides::HasAntiAliasing() const noexcept { return state_->has_aa
 bool GraphicsOverrides::HasCapsuleAo() const noexcept { return state_->has_capsule_ao; }
 bool GraphicsOverrides::HasStereoHiz() const noexcept { return state_->has_hiz; }
 bool GraphicsOverrides::HasDither() const noexcept { return state_->has_dither; }
+bool GraphicsOverrides::HasRuntimeUiAtlas() const noexcept {
+    if (!state_->metadata)
+        return false;
+    return EnsureRuntimeUiAtlasResolved(*state_->metadata, state_->log);
+}
 bool GraphicsOverrides::IsRenderScaleOverridden() const noexcept { return state_->rs_overridden; }
 bool GraphicsOverrides::IsDitherSuppressed() const noexcept { return state_->dither_suppressed; }
 bool GraphicsOverrides::IsStereoHizDisabled() const noexcept { return state_->hiz_disabled; }
+bool GraphicsOverrides::IsRuntimeUiAtlasDisabled() const noexcept { return state_->runtime_ui_atlas_disabled; }
 AntiAliasingMode GraphicsOverrides::ActiveAntiAliasing() const noexcept { return state_->active_aa; }
 
 bool GraphicsOverrides::SetRenderScale(bool enable, float scale) noexcept {
@@ -664,7 +846,37 @@ bool GraphicsOverrides::SetCloseCameraDitherSuppressed(bool suppress) noexcept {
     return false;
 }
 
+bool GraphicsOverrides::SetRuntimeUiAtlasDisabled(bool disable) noexcept {
+    auto& s = *state_;
+    if (!disable) {
+        if (!s.runtime_ui_atlas_disabled)
+            return true;
+        const int remaining = RuntimeUiAtlasCtl().disable_count.fetch_sub(1, std::memory_order_acq_rel) - 1;
+        s.runtime_ui_atlas_disabled = false;
+        if (s.log) {
+            s.log("GraphicsOverrides: restored RuntimeAtlas dynamic UI atlasing (active_suppressors=" +
+                  std::to_string(remaining) + ")");
+        }
+        return true;
+    }
+    if (s.runtime_ui_atlas_disabled)
+        return true;
+    if (!s.metadata || !EnsureRuntimeUiAtlasResolved(*s.metadata, s.log))
+        return false;
+    if (!EnsureRuntimeUiAtlasHooksInstalled(s.log))
+        return false;
+    const int active = RuntimeUiAtlasCtl().disable_count.fetch_add(1, std::memory_order_acq_rel) + 1;
+    s.runtime_ui_atlas_disabled = true;
+    if (s.log) {
+        auto& ctl = RuntimeUiAtlasCtl();
+        s.log("GraphicsOverrides: disabled RuntimeAtlas dynamic UI atlasing (try_get_hook=" +
+              std::string(ctl.try_get_target ? "1" : "0") + ", active_suppressors=" + std::to_string(active) + ")");
+    }
+    return true;
+}
+
 void GraphicsOverrides::RestoreAll() noexcept {
+    (void)SetRuntimeUiAtlasDisabled(false);
     (void)SetCloseCameraDitherSuppressed(false);
     (void)SetStereoHizDisabled(false);
     (void)SetCapsuleAoDisabled(false);

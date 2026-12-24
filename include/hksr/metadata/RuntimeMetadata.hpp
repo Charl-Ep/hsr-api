@@ -148,6 +148,9 @@ class HKSR_API RuntimeMetadata final : public MethodResolver,
     ObjectResult AllocateObject(const char* name_space, const char* name) override;
     ObjectResult ManagedType(const char* name_space, const char* name) override;
     RuntimeType FindType(const char* name_space, const char* name);
+    // Enumerates only the anchor type's own assembly image (useful for nested types
+    // without triggering a full-domain type inventory).
+    std::vector<RuntimeType> FindTypesInSameImage(RuntimeType anchor, const char* name);
     RuntimeType ParameterType(Method method, unsigned index);
     RuntimeType ReturnType(Method method);
     RuntimeType ObjectType(void* object);

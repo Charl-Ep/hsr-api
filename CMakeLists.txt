@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(HksrApi VERSION 4.8.0 LANGUAGES C CXX RC)
+project(HksrApi VERSION 4.8.1 LANGUAGES C CXX RC)
 set(HKSR_API_INTERFACE_GENERATION 6)
 set(HKSR_VERSION_PRERELEASE "" CACHE STRING "Optional prerelease label for development builds (e.g. dev)")
 set(HKSR_BUILD_ID "" CACHE STRING "Optional build identifier (defaults to git short SHA or interface hash)")
@@ -135,6 +135,11 @@ if(BUILD_TESTING)
     target_compile_options(LocalAssetBundleTests PRIVATE /W4 /WX /utf-8)
     target_link_libraries(LocalAssetBundleTests PRIVATE HksrApi HksrApiNative)
     add_test(NAME sdk.local-asset-bundle COMMAND LocalAssetBundleTests)
+
+    add_executable(GraphicsOverridesTests tests/rendering/GraphicsOverridesTests.cpp)
+    target_compile_options(GraphicsOverridesTests PRIVATE /W4 /WX /utf-8)
+    target_link_libraries(GraphicsOverridesTests PRIVATE HksrApi HksrApiNative)
+    add_test(NAME sdk.graphics-overrides COMMAND GraphicsOverridesTests)
 
     add_executable(NativeHooksTests tests/runtime/NativeHooksTests.cpp src/platform/NativeHooks.cpp)
     target_compile_features(NativeHooksTests PRIVATE cxx_std_17)

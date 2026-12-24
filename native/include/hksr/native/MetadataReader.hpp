@@ -85,6 +85,7 @@ class NativeMetadataReader {
     explicit NativeMetadataReader(MetadataConnection connection);
     TypeObservations ObserveTypes() const;
     NativeType FindType(MetadataTypeLookup lookup, const char* name_space, const char* name) const;
+    std::vector<NativeType> FindTypesInImage(void* image, const char* name) const;
     std::vector<NativeType> ReadTypes() const;
     MethodObservations ObserveMethods(const NativeType& type) const;
     DeclaredType ReadMethods(const NativeType& type) const;
